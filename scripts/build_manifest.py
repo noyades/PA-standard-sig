@@ -398,7 +398,8 @@ def build_manifest():
                 if not file.endswith((".bin", ".csv")) or file.startswith("."):
                     continue
                 repo_path = os.path.join(root, file).replace("\\", "/")
-                # GI is optional: Wi-Fi 4 filenames carry it, later ones do not.
+                # GI is optional: Wi-Fi 4 names carried GI=Long until 2026-11 (see
+                # Signals/Multi Carrier/WiFi/wifi4_rename_map.csv); still accepted.
                 # osf may be fractional: 320 MHz Wi-Fi 7 exports at 1.875x,
                 # the ARB clock cap divided by the channel bandwidth.
                 match = re.search(

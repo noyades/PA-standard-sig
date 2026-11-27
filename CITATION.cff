@@ -1,0 +1,68 @@
+cff-version: 1.2.0
+message: >-
+  If you use these waveforms, please cite the IEEE Solid-State Circuits
+  Magazine article below, and the archived dataset version you used.
+type: dataset
+title: "PA Standard Signal Library"
+abstract: >-
+  Standard RF test waveforms for power amplifier benchmarking: 5G NR
+  (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be, and
+  single-carrier QAM, with per-signal PAPR statistics and the MATLAB and
+  Python code that generates and characterizes them.
+authors:
+  - given-names: Jeffrey S.
+    family-names: Walling
+    affiliation: Virginia Tech
+    orcid: "https://orcid.org/0000-0003-0863-4182"
+  - given-names: Giacomo
+    family-names: Venturini
+    affiliation: KU Leuven
+    orcid: "https://orcid.org/0009-0000-6707-9225"
+  - given-names: Behdad
+    family-names: Jamadi
+    affiliation: Virginia Tech
+    orcid: "https://orcid.org/0000-0003-0521-123X"
+  - given-names: Jungmin
+    family-names: Lee
+    affiliation: Virginia Tech
+    orcid: "https://orcid.org/0000-0002-2610-6925"
+  - given-names: Patrick
+    family-names: Reynaert
+    affiliation: KU Leuven
+    orcid: "https://orcid.org/0000-0001-5061-9870"
+  - given-names: Tarun Suman
+    family-names: Cousik
+  - given-names: Woojun
+    family-names: Lee
+license: MIT
+repository-code: "https://github.com/noyades/PA-standard-sig"
+url: "https://noyades.github.io/PA-standard-sig/"
+keywords:
+  - power amplifier
+  - PAPR
+  - test waveforms
+  - 5G NR
+  - IEEE 802.11
+  - OFDM
+  - benchmarking
+preferred-citation:
+  type: article
+  title: "Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking"
+  authors:
+    - given-names: Jeffrey S.
+      family-names: Walling
+    - given-names: Giacomo
+      family-names: Venturini
+    - given-names: Behdad
+      family-names: Jamadi
+    - given-names: Jungmin
+      family-names: Lee
+    - given-names: Patrick
+      family-names: Reynaert
+  journal: "IEEE Solid-State Circuits Magazine"
+  volume: 18
+  issue: 4
+  start: 69
+  end: 78
+  year: 2026
+  doi: "10.1109/MSSC.2026.3724620"

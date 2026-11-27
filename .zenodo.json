@@ -1,0 +1,43 @@
+{
+  "upload_type": "dataset",
+  "title": "PA Standard Signal Library",
+  "description": "<p>Standard RF test waveforms for power amplifier (PA) benchmarking, released with the IEEE Solid-State Circuits Magazine article <em>Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking</em>.</p><p>The library holds 5G NR (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be and single-carrier QAM waveforms as headerless interleaved float32 I/Q files, each with its PAPR statistics, together with the MATLAB and Python code that generates and characterizes them. A browsable catalog is at <a href=\"https://noyades.github.io/PA-standard-sig/\">noyades.github.io/PA-standard-sig</a>.</p>",
+  "creators": [
+    { "name": "Walling, Jeffrey S.", "affiliation": "Virginia Tech", "orcid": "0000-0003-0863-4182" },
+    { "name": "Venturini, Giacomo", "affiliation": "KU Leuven", "orcid": "0009-0000-6707-9225" },
+    { "name": "Jamadi, Behdad", "affiliation": "Virginia Tech", "orcid": "0000-0003-0521-123X" },
+    { "name": "Lee, Jungmin", "affiliation": "Virginia Tech", "orcid": "0000-0002-2610-6925" },
+    { "name": "Reynaert, Patrick", "affiliation": "KU Leuven", "orcid": "0000-0001-5061-9870" },
+    { "name": "Cousik, Tarun Suman" },
+    { "name": "Lee, Woojun" }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "power amplifier",
+    "PAPR",
+    "test waveforms",
+    "5G NR",
+    "IEEE 802.11",
+    "OFDM",
+    "benchmarking"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.1109/MSSC.2026.3724620",
+      "relation": "isSupplementTo",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.22048739",
+      "relation": "isSupplementTo",
+      "resource_type": "publication-preprint",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "https://github.com/noyades/PA-standard-sig",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

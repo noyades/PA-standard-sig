@@ -1,9 +1,31 @@
 # PA Standard Signal Library
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22048739.svg)](https://doi.org/10.5281/zenodo.22048739)
+[![Paper DOI](https://img.shields.io/badge/IEEE%20SSC%20Magazine-10.1109%2FMSSC.2026.3724620-blue)](https://doi.org/10.1109/MSSC.2026.3724620)
+[![Preprint DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22048739.svg)](https://doi.org/10.5281/zenodo.22048739)
 
 
 A community-oriented library of standard RF test signals for vector signal generators, intended to support more consistent and meaningful power amplifier (PA) comparisons.
+
+## Citation
+
+This library accompanies the following article. If you use the waveforms, please cite it:
+
+> J. S. Walling, G. Venturini, B. Jamadi, J. Lee, and P. Reynaert, "Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking," *IEEE Solid-State Circuits Magazine*, vol. 18, no. 4, pp. 69–78, 2026, doi: [10.1109/MSSC.2026.3724620](https://doi.org/10.1109/MSSC.2026.3724620).
+
+```bibtex
+@article{walling2026leveling,
+  author  = {Walling, Jeffrey S. and Venturini, Giacomo and Jamadi, Behdad and Lee, Jungmin and Reynaert, Patrick},
+  title   = {Leveling the Peak: Standard Waveforms for Consistent {PA} Benchmarking},
+  journal = {IEEE Solid-State Circuits Magazine},
+  volume  = {18},
+  number  = {4},
+  pages   = {69--78},
+  year    = {2026},
+  doi     = {10.1109/MSSC.2026.3724620}
+}
+```
+
+A preprint is archived at [doi:10.5281/zenodo.22048739](https://doi.org/10.5281/zenodo.22048739). Machine-readable citation metadata is in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
 
 ## Purpose
 
@@ -44,6 +66,23 @@ MC signals are oversampled by 2x, capped at a 600 MS/s ARB clock for the widest 
 - A 320 MHz signal is sampled at 600 MHz (1.875x).
 
 Files generated before this change were oversampled by 4x; the `osf=` field in the file name gives the rate.
+
+MC file names follow a `key=value` convention, so a downloaded file keeps its description:
+
+```
+wifi<N>_mcs=<mcs>_bw=<MHz>_osf=<oversampling>_<size>MB.bin
+5g_<dl|ul_cpofdm|ul_dftsofdm>_mcs=<mcs>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<rate>MSps_<size>MB.bin
+e.g. wifi7_mcs=13_bw=320_osf=1.875_8MB.bin
+```
+
+5G NR names also carry `fs=`, because the NR sample rate is Nfft × SCS × osf rather than bandwidth × osf; each 5G file has a `.json` sidecar with its full configuration. The guard interval is fixed per standard and is not in the name:
+
+| Standard | Guard interval | LTF |
+| --- | --- | --- |
+| 802.11n (HT), 802.11ac (VHT) | 0.8 µs (long GI) | — |
+| 802.11ax (HE), 802.11be (EHT) | 3.2 µs | 4x HE-LTF / EHT-LTF |
+
+WiFi 4 files were published before November 2026 with a `GI=Long` field (e.g. `wifi4_mcs=0_bw=20_GI=Long_osf=2_4MB.bin`). [wifi4_rename_map.csv](Signals/Multi%20Carrier/WiFi/wifi4_rename_map.csv) maps each old path to its new one.
 
 #### WiFi Generation Methodology
 
@@ -167,25 +206,27 @@ This repository now includes a static signal browser that lets users filter avai
 
 The browser currently supports:
 
-- Multi-carrier WiFi selections using standard, MCS, bandwidth, and file size
-- Single-carrier QAM selections using modulation order and roll-off
-- Direct links to downloadable signal files when present
+- Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
+- Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
+- Direct links to downloadable signal files, with the sample rate each file must be played at
 - Inline previews of associated plots when present
-
-As the repository grows, the browser can be expanded to expose additional metadata such as filter type, memory length, and new signal families.
 
 ## Current Coverage
 
-The repository currently includes content for:
+The repository currently includes 2,144 waveforms (about 13 GB):
 
-- Cellular and WiFi signal families
-- Multi-carrier and single-carrier waveform categories
-- Multiple QAM orders and roll-off settings
-- WiFi generations (WiFi 4 through WiFi 7)
+| Family | Waveforms | Coverage |
+| --- | --- | --- |
+| 5G NR downlink (CP-OFDM) | 522 | MCS 0–28 (64QAM table), 5–400 MHz, 15/30/120 kHz SCS |
+| 5G NR uplink, CP-OFDM | 522 | as downlink |
+| 5G NR uplink, DFT-s-OFDM | 504 | MCS 0–27, as downlink otherwise |
+| WiFi 4 (802.11n, HT) | 32 | MCS 0–7, 20/40 MHz |
+| WiFi 5 (802.11ac, VHT) | 78 | MCS 0–9, 20–160 MHz |
+| WiFi 6 (802.11ax, HE) | 96 | MCS 0–11, 20–160 MHz |
+| WiFi 7 (802.11be, EHT) | 140 | MCS 0–13, 20–320 MHz |
+| Single-carrier QAM | 250 | 16- to 4096-QAM, roll-off 0.05–0.45, 100 to 1M symbols |
 
-### WiFi 5 (802.11ac) Note
-
-WiFi 5 at MCS 0–7 and 20/40 MHz bandwidths produces signals that are identical to their WiFi 4 (802.11n) counterparts. To avoid redundant files, these combinations are **not** replicated under WiFi 5. Instead, the WiFi 5 entries for those MCS and bandwidth combinations point directly to the corresponding WiFi 4 signal files.
+Each WiFi 5 file is a real VHT packet, including at MCS 0–7 and 20/40 MHz. Its data field has the same PAPR statistics as the matching WiFi 4 file, but its preamble differs (VHT-SIG-A rather than HT-SIG), so an 802.11ac analyzer needs the WiFi 5 file.
 
 ## Contributing
 

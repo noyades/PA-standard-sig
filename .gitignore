@@ -1,0 +1,16 @@
+# MATLAB run logs and scratch output
+*.log
+*.asv
+Code/WiFi/matlab_cli_check.txt
+
+# Backups
+*.bak
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# OS cruft
+.DS_Store
+Thumbs.db
+desktop.ini

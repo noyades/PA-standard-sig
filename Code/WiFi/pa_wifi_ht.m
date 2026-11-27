@@ -572,7 +572,7 @@ if runGen == 1
             interleaved_data(1:2:end) = real(final_waveform(:,1));
             interleaved_data(2:2:end) = imag(final_waveform(:,1));
             
-            filename = sprintf('wifi4_mcs=%d_bw=%d_GI=%s_osf=%g_%dMB.bin', mcs_value, BW, cfgHT.GuardInterval, ex.osf, target_mbytes);
+            filename = sprintf('wifi4_mcs=%d_bw=%d_osf=%g_%dMB.bin', mcs_value, BW, ex.osf, target_mbytes);
             full_dest_path = fullfile(sigPath, filename);
             
             if ~exist(sigPath, 'dir')
@@ -699,7 +699,7 @@ if runGen == 1
     %% Plot Constellation
     % PAPR_GEN_PLOT=0 skips the plot (batch sweeps; see run_wifi_all).
     if env_num('PAPR_GEN_PLOT', 1)
-        fname = sprintf('wifi4_Constellation_mcs=%d_bw=%d_GI=%s_osf=%g_%dMB.png', mcs_value, BW, cfgHT.GuardInterval, ex.osf, target_mbytes); % MCS03_BW05
+        fname = sprintf('wifi4_Constellation_mcs=%d_bw=%d_osf=%g_%dMB.png', mcs_value, BW, ex.osf, target_mbytes); % MCS03_BW05
         fname = fullfile(figPath, 'Constellations', fname);
         figConst = plot_generic(real(rxDataSym),imag(rxDataSym),...
             fname, 'LogY', false, 'LogX', false, ...

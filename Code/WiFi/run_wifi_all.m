@@ -60,13 +60,13 @@ sigRoot = fullfile(repoRoot, 'Signals', 'Multi Carrier', 'WiFi');
 opt = parse_options(varargin{:});
 [~, modeTag] = papr_measure_mode(true);
 
-% Per standard: generator script, signal folder, file prefix. HT names
-% also carry the guard interval, which the script picks; match it with *.
+% Per standard: generator script, signal folder, file prefix. No name
+% carries the guard interval; the README states the fixed GI per standard.
 info = struct( ...
-    'ht',  struct('script', 'pa_wifi_ht.m',  'folder', '802.11N (WiFi4)',  'prefix', 'wifi4', 'gi', '_GI=*'), ...
-    'vht', struct('script', 'pa_wifi_vht.m', 'folder', '802.11AC (WiFi5)', 'prefix', 'wifi5', 'gi', ''), ...
-    'he',  struct('script', 'pa_wifi_he.m',  'folder', '802.11AX (WiFi6)', 'prefix', 'wifi6', 'gi', ''), ...
-    'eht', struct('script', 'pa_wifi_eht.m', 'folder', '802.11BE (WiFi7)', 'prefix', 'wifi7', 'gi', ''));
+    'ht',  struct('script', 'pa_wifi_ht.m',  'folder', '802.11N (WiFi4)',  'prefix', 'wifi4'), ...
+    'vht', struct('script', 'pa_wifi_vht.m', 'folder', '802.11AC (WiFi5)', 'prefix', 'wifi5'), ...
+    'he',  struct('script', 'pa_wifi_he.m',  'folder', '802.11AX (WiFi6)', 'prefix', 'wifi6'), ...
+    'eht', struct('script', 'pa_wifi_eht.m', 'folder', '802.11BE (WiFi7)', 'prefix', 'wifi7'));
 
 % The targets table defines which combinations exist (it already leaves
 % out invalid ones such as VHT MCS 9 at 20 MHz).
@@ -99,7 +99,7 @@ for is = 1:numel(opt.Standards)
         for im = 1:numel(opt.MB)
             mb = opt.MB(im);
             ex = papr_export_rate(bw*1e6, 4*bw*1e6, mb*1024*1024/8);
-            pats{im} = sprintf('%s_mcs=%d_bw=%d%s_osf=%g_%dMB.bin', I.prefix, mcs, bw, I.gi, ex.osf, mb);
+            pats{im} = sprintf('%s_mcs=%d_bw=%d_osf=%g_%dMB.bin', I.prefix, mcs, bw, ex.osf, mb);
             if opt.Force || isempty(dir(fullfile(folder, pats{im})))
                 jobs(end+1) = struct('std', sd, 'mcs', mcs, 'bw', bw, 'mb', mb, 'pattern', pats{im}); %#ok<AGROW>
             else

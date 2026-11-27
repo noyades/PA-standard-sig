@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27.
 
 ## Summary
 
@@ -15,8 +15,8 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 4 | Resample to a user-supplied sig-gen sample rate and desired bandwidth | Instrument workflow | — |
 | 5 | Per-instrument upload instructions for R&S and Keysight VSGs | Instrument workflow | — |
 | 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (UI fixed; CI check open) |
-| 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done; note rename in next Zenodo release) |
-| 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (8 went ahead separately) |
+| 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
+| 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
 | 10 | Speculative OTFS signals | Speculative waveforms | 5G target table complete |
 | 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding) |
 
@@ -171,7 +171,7 @@ where `Extension` captures anything exotic. Our own signals will not need it, bu
 
 **Built (2026-10-24).** SC files were renamed to `sc_<order>qam_<filter>_alpha=<a>_sym=<len>_osf=<n>_papr=<avg|max>.bin`, e.g. `sc_4096qam_rrc_alpha=0.45_sym=1M_osf=4_papr=avg.bin`, mirroring the WiFi/5G `key=value` style. Both open questions are settled: the PAPR variant is its own `papr=` field, and roll-off is its own `alpha=` field, written as a decimal the way `osf=1.875` is. The directory tree was kept. The `_properties.csv/.mat` and `_constellation.png` sidecars follow the waveform's name; `summary.txt` is per directory and was left alone. [scripts/rename_sc.py](scripts/rename_sc.py) did the rename with `git mv` and wrote [sc_rename_map.csv](Signals/Single%20Carrier/sc_rename_map.csv) (old to new path) for saved links and the Zenodo release. `build_manifest.py` now parses SC metadata from the filename alone, adds a `paprVariant` field, and warns about any SC `.bin` that does not match. The README documents the convention.
 
-The browser exposes `symbols` and `paprVariant` as filters (see item 7). **Still open:** the next Zenodo release should note the rename.
+The browser exposes `symbols` and `paprVariant` as filters (see item 7). **Zenodo (2026-11-27).** The existing Zenodo DOI (10.5281/zenodo.22048739) is the preprint PDF only; no dataset has been archived yet, so the first dataset release carries the new names and no archived path breaks. The release notes should still mention the rename for saved GitHub links.
 
 **Done when.** SC filenames are self-describing, `build_manifest.py` reads metadata from the filename rather than inferring it from the directory, and the browser exposes the fields as filters.
 
@@ -197,6 +197,8 @@ Dropping `GI` yields a uniform `wifiN_mcs=N_bw=N_osf=N_NMB.bin`.
 - Same breaking-change caveat as item 8: filenames are embedded in `docs/manifest.json`, in saved raw URLs, and in the Zenodo-archived release. Do this rename in the same pass as item 8.
 - The generators that construct these names live in the `fname`/`filename` assignments in [Code/WiFi](Code/WiFi); the parser that consumes them is [scripts/build_manifest.py](scripts/build_manifest.py). Both change together.
 - With `GI` the only field removed, the gain is small. Consider whether it is worth a breaking rename on its own, or whether it should only happen if item 8 goes ahead.
+
+**Built (2026-11-27).** `GI=Long` was dropped from the 32 WiFi 4 waveforms and 46 constellation figures with `git mv`, before the first Zenodo dataset release so no archived path changes. [pa_wifi_ht.m](Code/WiFi/pa_wifi_ht.m) and [run_wifi_all.m](Code/WiFi/run_wifi_all.m) no longer write or expect the field; [build_manifest.py](scripts/build_manifest.py) still accepts it so an old name parses. [wifi4_rename_map.csv](Signals/Multi%20Carrier/WiFi/wifi4_rename_map.csv) maps old to new paths, and the README documents the per-standard guard interval (0.8 us for HT/VHT, 3.2 us with 4x LTF for HE/EHT) and the MC naming convention.
 
 **Done when.** MC filenames carry only the fields that vary, the generators and manifest builder agree on the new pattern, and the README documents the fixed conventions.
 
