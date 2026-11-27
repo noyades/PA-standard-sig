@@ -332,6 +332,9 @@ function processManifest(manifestItems) {
       meanPacketPapr: item.meanPacketPapr || item.meanPapr || item.mean_papr || "N/A",
       isAlias: Boolean(item.isAlias),
       aliasNote: item.aliasNote || "",
+      // Known characteristics of this file worth reading before putting it on
+      // an analyzer (see Validation/ and Code/5G/validate_5g.m).
+      notes: Array.isArray(item.notes) ? item.notes : [],
       contributor: item.contributor || "RF Engine PA Signal Library",
       // Present only on signals that came in through docs/contribute.html.
       isContributed: Boolean(item.isContributed),
@@ -586,8 +589,23 @@ function renderSummary(entry) {
     <h3 style="color: #5c1d2e; font-weight: 700;">${entry.signalClass === "MC" ? "Selected multi-carrier profile" : "Selected single-carrier profile"}</h3>
     <div class="summary-meta">${chips.join("")}</div>
     ${noteBanner}
+    ${renderFileNotes(entry)}
     ${renderProvenance(entry)}
     ${renderSurveyLink(entry)}
+  `;
+}
+
+// Known characteristics of a file, e.g. how a 5G NR downlink file behaves on a
+// signal analyzer. None affects PAPR; they are shown so a user who demodulates
+// the file is not surprised.
+function renderFileNotes(entry) {
+  if (!entry.notes || !entry.notes.length) return "";
+  const items = entry.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("");
+  return `
+    <div class="file-notes">
+      <h4>Before demodulating this file</h4>
+      <ul>${items}</ul>
+    </div>
   `;
 }
 

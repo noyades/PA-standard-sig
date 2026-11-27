@@ -1,5 +1,6 @@
 # scripts/build_manifest.py
 import os
+import csv
 import json
 import re
 
@@ -281,6 +282,38 @@ def nr_bandwidth(bw, scs):
     return f"{bw} MHz / {scs} kHz SCS"
 
 
+# Known characteristics of the 5G NR files, found by Code/5G/validate_5g.m and
+# shown to anyone selecting an affected file. They do not change PAPR or PA
+# behaviour; they matter to someone who puts the file on a signal analyzer.
+NR_FIRST_TX_RATE_CSV = os.path.join("Validation", "5g_first_tx_rate.csv")
+
+NR_NOTE_LBRM = (
+    "Each transport block is sent four times (redundancy versions 0, 2, 3, 1), "
+    "using limited-buffer rate matching as MATLAB's 5G Toolbox computes it. "
+    "Analyzers that size that buffer differently can fail to decode the "
+    "retransmission slots; the first transmission is unaffected.")
+NR_NOTE_HIGH_RATE = (
+    "In the SS-block slot the first transmission of the transport block runs "
+    "above code rate 0.95, which UEs are not required to decode. Analyzers "
+    "that decode slot by slot report a CRC failure there; a HARQ-combining "
+    "receiver decodes it from the retransmissions. PAPR is unaffected.")
+
+
+def nr_high_rate_configs(path=NR_FIRST_TX_RATE_CSV):
+    """(bw, scs, mcs) downlink configurations whose first transmission
+    exceeds R = 0.95, from Code/5G/scan_5g_first_tx_rate.m."""
+    configs = set()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                if str(row.get("above095", "")).strip().lower() in ("1", "true"):
+                    configs.add((str(int(float(row["bw"]))), str(int(float(row["scs"]))),
+                                 str(int(float(row["mcs"])))))
+    except OSError:
+        print(f"Warning: {path} not found; 5G high-code-rate notes omitted.")
+    return configs
+
+
 def index_nr():
     """Catalog entries for the 5G NR waveforms written by Code/5G/pa_5G_*.m.
 
@@ -305,6 +338,7 @@ def index_nr():
     entries = []
     if not os.path.isdir(NR_SIGNAL_ROOT):
         return entries
+    high_rate = nr_high_rate_configs()
     for root, _, files in os.walk(NR_SIGNAL_ROOT):
         for file in sorted(files):
             match = NR_SIGNAL_RE.match(file)
@@ -346,6 +380,13 @@ def index_nr():
             if side.get("modulation"):
                 entry["modulation"] = side["modulation"]
                 entry["codeRate"] = side.get("codeRate")
+            notes = []
+            if g["dir"].lower() == "dl":
+                if (g["bw"], g["scs"], g["mcs"]) in high_rate:
+                    notes.append(NR_NOTE_HIGH_RATE)
+                notes.append(NR_NOTE_LBRM)
+            if notes:
+                entry["notes"] = notes
             entries.append(entry)
     return entries
 

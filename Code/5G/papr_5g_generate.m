@@ -1,4 +1,4 @@
-function [tx, cfg] = papr_5g_generate(cfg, meta, nUnits, unitOffset, seed)
+function [tx, cfg, waveInfo] = papr_5g_generate(cfg, meta, nUnits, unitOffset, seed)
 %PAPR_5G_GENERATE One chunk of a 5G NR burst with an explicit random payload.
 %   TX = PAPR_5G_GENERATE(CFG, META, NUNITS, UNITOFFSET, SEED) generates
 %   NUNITS units (see PAPR_5G_META) starting UNITOFFSET units into the
@@ -17,6 +17,10 @@ function [tx, cfg] = papr_5g_generate(cfg, meta, nUnits, unitOffset, seed)
 %   [TX, CFG] = ... also returns the configuration the chunk was generated
 %   with (NumSubframes, InitialNSubframe and DataSource filled in), which
 %   the receiver check in the generation scripts needs.
+%
+%   [TX, CFG, WAVEINFO] = ... also returns nrWaveformGenerator's info struct
+%   (transport blocks, channel indices and symbols per slot), which
+%   VALIDATE_5G_FILE uses to rebuild a published file's reference.
 %
 %   See also PAPR_5G_META, PAPR_5G_STREAM_PLAN, PAPR_BURST_STREAM_DB.
 
@@ -38,5 +42,5 @@ end
 bits = randi([0 1], meta.bitsPerUnit * nUnits, 1);
 cfg.(meta.channel){1}.DataSource = bits;
 
-tx = nrWaveformGenerator(cfg);
+[tx, waveInfo] = nrWaveformGenerator(cfg);
 end

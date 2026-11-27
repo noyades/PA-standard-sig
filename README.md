@@ -84,6 +84,15 @@ e.g. wifi7_mcs=13_bw=320_osf=1.875_8MB.bin
 
 WiFi 4 files were published before November 2026 with a `GI=Long` field (e.g. `wifi4_mcs=0_bw=20_GI=Long_osf=2_4MB.bin`). [wifi4_rename_map.csv](Signals/Multi%20Carrier/WiFi/wifi4_rename_map.csv) maps each old path to its new one.
 
+#### Before demodulating a 5G NR file
+
+None of the following changes a file's PAPR or how a PA responds to it. They matter if you put the file on a signal analyzer and decode it, and the browser repeats the relevant ones for each file.
+
+- **HARQ retransmissions.** Each transport block is sent in four consecutive slots, at redundancy versions 0, 2, 3 and 1. New data starts every fourth slot; the slots in between carry the same block coded differently. Set the analyzer's redundancy-version sequence to `0 2 3 1` with one HARQ process.
+- **Downlink limited-buffer rate matching.** Downlink files use limited-buffer rate matching as MATLAB's 5G Toolbox computes it. The toolbox counts the code blocks C in TS 38.212 §5.4.2.1 on the reference LBRM block size; reading C as the code-block count of the block actually sent gives a different buffer for about half the downlink transport blocks. An analyzer using the second reading decodes the first transmission but fails on the retransmission slots. Uplink files do not use limited-buffer rate matching.
+- **High code rate in the SS-block slot (downlink, top MCS).** PDSCH is rate-matched around the SS block, which shrinks that slot. In 32 of the 522 downlink files (16 bandwidth/SCS/MCS combinations, all at MCS 24 or above), the first transmission in the SS-block slot exceeds code rate 0.95, which TS 38.214 does not require a UE to decode; in 20 of them it exceeds 1.0, so that slot cannot carry the block on its own. An analyzer that decodes slot by slot reports a CRC failure there; a HARQ-combining receiver decodes the block from its retransmissions. [5g_first_tx_rate.csv](Validation/5g_first_tx_rate.csv) lists the worst first-transmission rate for every downlink configuration.
+- **The idle pad is not silent.** Each file ends with a short pad that fills the memory size exactly. The transmit filter is applied to the file as one period of a loop, so its response to the burst rings into the pad from both ends. Where the pad is only tens of microseconds, that ringing sits 30–55 dB below the burst rather than at the noise floor.
+
 #### WiFi Generation Methodology
 
 The WiFi signal generators ([Code/WiFi](Code/WiFi)) target two things simultaneously for every standard/MCS/bandwidth combination:
@@ -169,6 +178,35 @@ field carries the peak. Where they do not, the preamble does: every WiFi 7 file
 in the library peaks 24-37 us in, inside the EHT preamble, which reads 1-3 dB
 above the data-field figure. That is the waveform, not a measurement artifact --
 a PA driven with the file sees that peak.
+
+## Validation
+
+The published files are checked by demodulating the files themselves, the bytes a signal generator plays, rather than the waveform in memory before filtering, resampling and export. Results are in [Validation](Validation).
+
+**5G NR** ([validate_5g.m](Code/5G/validate_5g.m), [validate_5g_file.m](Code/5G/validate_5g_file.m)). For each file:
+
+- **Integrity.** The file's length, sample format, peak of 1.0, and declared sample rate agree with its sidecar.
+- **Spectrum.** Power beyond the channel edge.
+- **Receiver.** The file is OFDM-demodulated and decoded as a UE or gNB receiver would. Every transport block must pass its CRC and match the payload regenerated from the sidecar seed. Every retransmission slot must equal the decoded block re-encoded at its redundancy version, bit for bit.
+- **Grid comparison.** Every active resource element (data, DM-RS, PDCCH, SS block) is compared with the regenerated waveform.
+
+The receiver is also run on the regenerated waveform as a self-test, so a receiver error cannot be mistaken for a bad file.
+
+A stratified spot check covered the lowest and highest MCS for every link direction, waveform, bandwidth and subcarrier spacing, at both memory sizes: 54 files, 273 transport blocks, 1,050 slots. All 54 passed:
+
+| Check | Worst case |
+| --- | --- |
+| Transport blocks decoded, payload matched | 273 / 273 |
+| Slots bit-exact against the re-encoded block | 1,050 / 1,050 |
+| Grid EVM against the regenerated waveform | −56.6 dB |
+| Power beyond the channel edge | −153.4 dBc |
+| Declared sample rate error | 0 ppm |
+
+This checks that each exported file faithfully carries the waveform MATLAB's 5G Toolbox generated. It is not an independent check of the 3GPP configuration itself, since the receiver takes its channel and DM-RS positions from the same toolbox. The independent check so far is a set of spot measurements on Rohde & Schwarz equipment; a broader one on a third-party analyzer is planned. The findings above under [Before demodulating a 5G NR file](#before-demodulating-a-5g-nr-file) came out of this validation.
+
+To repeat it: `matlab -batch "addpath('Code/5G'); validate_5g"`, or `validate_5g('All', true)` for all 1,548 files.
+
+WiFi and single-carrier validation are in progress.
 
 ## Requirements
 
