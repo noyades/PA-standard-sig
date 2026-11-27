@@ -288,7 +288,8 @@ then asks for the metadata the library needs to file the signal:
 - Sample rate, sample format and oversampling ratio
 - Provenance: who generated it, with which tool, and under what licence
 - Whether the PA it was measured with appears in the Hua Wang PA survey, and if so
-  the DOI, survey edition and row, together with how certain the match is
+  the DOI, survey edition and row, together with how certain the match is, and
+  the contributor's ORCID iD
 
 The page produces a `.zip` bundle holding the waveform and a `submission.json`,
 and opens a prefilled issue for you to attach it to. The fields it collects are
@@ -308,6 +309,38 @@ python scripts/build_manifest.py
 
 The ingest re-measures the waveform rather than trusting the browser: the
 submitted statistics are a claim to be checked, and a mismatch is reported.
+
+#### Who can publish, and who can link a paper
+
+Anyone with a GitHub account can *offer* a signal by opening an issue, but only
+the library's maintainers can *publish* one: a waveform reaches `Signals/` only
+when a maintainer with write access runs the ingest with `--accept` and pushes.
+
+A link to a paper in the Hua Wang PA survey says "this is the waveform this PA
+was measured with", so it is only accepted from an author of that paper.
+[scripts/orcid_verify.py](scripts/orcid_verify.py) checks that from public
+records, with no server or login:
+
+1. The contributor's ORCID iD is well formed and its check digit is right.
+2. Crossref lists that ORCID iD among the authors of the paper's DOI.
+3. The contributor's ORCID record lists, among its websites, the GitHub account
+   that opened the contribution issue. Only the owner can edit an ORCID record,
+   so this ties the two together.
+
+The maintainer passes that GitHub account, read from the issue itself, so it is
+not something the contributor declares:
+
+```bash
+python scripts/ingest_submission.py submission.json --signal waveform.bin \
+    --github-user <issue-author> --accept
+```
+
+If any check fails, the survey link is refused. Older papers often carry no
+ORCID iDs in Crossref; then the maintainer confirms authorship another way, for
+example by email to the corresponding author's address in the paper, and
+records how with `--survey-verified-manually "<how>"`. As a last resort,
+`--allow-unverified-survey` publishes the link marked as unverified. The browser
+shows which of the three applies next to every survey link.
 
 Contributed metadata cannot be inferred from a file path the way the curated tree
 is, so each accepted signal carries a `.contribution.json` sidecar next to its

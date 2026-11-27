@@ -820,6 +820,16 @@ h3 {
   font-size: 0.8rem;
 }
 
+.chip-verified {
+  border-color: #2e7d4f;
+  color: #1f5e3a;
+}
+
+.chip-unverified {
+  border-color: var(--vt-orange);
+  color: #8a4510;
+}
+
 .survey-caveat {
   margin-top: 6px;
   font-style: italic;

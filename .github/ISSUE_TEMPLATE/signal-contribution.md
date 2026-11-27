@@ -43,3 +43,12 @@ If this waveform was used to measure a PA that appears in the Hua Wang PA
 survey, give the DOI of the paper and say how certain the match is — the exact
 file, reconstructed from stated parameters, or merely representative of the
 same configuration.
+
+Only an author of the paper can link a waveform to it. Give your **ORCID iD**,
+and open this issue from a GitHub account that your ORCID record lists under
+*Websites & social links*. The maintainer checks both against public records
+(Crossref for the paper's authors, ORCID for the link). If the paper has no
+ORCID iDs on record, the maintainer will confirm authorship with you another
+way.
+
+- **ORCID iD:**

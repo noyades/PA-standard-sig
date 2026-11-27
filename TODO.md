@@ -78,6 +78,8 @@ Submission travels by hand, because the site is static and has no upload endpoin
 
 **Built (2026-08-30).** The contribution form asks whether the PA the waveform was measured with appears in the survey, and when it does collects the survey edition or access date, the row identifier, the paper DOI (validated as a bare DOI, since a DOI outlives any row numbering), title, authors, venue and year, PA technology and centre frequency. It also requires a match confidence -- exact, reconstructed, or representative -- so a cross-reference cannot silently read as stronger evidence than it is. The ingest stores this as a `paSurvey` block on the catalog entry and [docs/app.js](docs/app.js) renders it in the summary card as a DOI link with its confidence shown.
 
+**Author verification (2026-11-27).** A survey link is now accepted only from an author of the linked paper. The form asks for the contributor's ORCID iD; [scripts/orcid_verify.py](scripts/orcid_verify.py) checks it is on the paper in Crossref and that the ORCID record links the GitHub account that opened the issue (passed by the maintainer as `--github-user`). Papers without ORCID iDs in Crossref need a manual check (`--survey-verified-manually`). The browser labels every survey link as ORCID-verified, maintainer-verified or unverified. This settles who may assert a link, not whether the claimed survey row exists.
+
 **Still open.** All three open questions below stand: nothing here consumes the survey itself. There is no authoritative machine-readable copy in the repository, no check that a claimed row exists, and no automated join -- only a recorded, human-supplied reference.
 
 **Done when.** A catalog entry can carry one or more survey/paper references, and the browser surfaces them as links.

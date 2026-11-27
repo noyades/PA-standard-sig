@@ -21,6 +21,21 @@ Typical use, from the repository root:
     python scripts/ingest_submission.py incoming/submission.json \\
         --signal incoming/wifi6_mcs0_80mhz.bin --accept
 
+A submission that links the waveform to a paper in the Hua Wang PA survey
+must come from an author of that paper. Pass the GitHub account that opened
+the contribution issue, read from the issue rather than from the submission:
+
+    python scripts/ingest_submission.py incoming/submission.json \\
+        --signal incoming/wifi6_mcs0_80mhz.bin --github-user octocat --accept
+
+scripts/orcid_verify.py then checks that the contributor's ORCID iD is on the
+paper in Crossref and that their ORCID record links that GitHub account. If it
+cannot (most often because an older paper carries no ORCID iDs), the survey
+link is refused unless the maintainer confirmed authorship another way and
+says how (--survey-verified-manually "reply from the corresponding author's
+address listed in the paper, 2026-12-01"), or deliberately publishes it as an
+unverified claim (--allow-unverified-survey).
+
 Exit status is 0 when the submission is clean, 1 when it has errors.
 """
 
@@ -32,6 +47,7 @@ import re
 import shutil
 import sys
 
+import orcid_verify
 import signal_analysis
 
 SCHEMA_FILE = os.path.join("docs", "contribution-schema.json")
@@ -256,7 +272,7 @@ def entry_id(values):
     return slugify("-".join(str(p) for p in parts if p not in (None, "")))
 
 
-def build_entry(submission, measured, data_file):
+def build_entry(submission, measured, data_file, survey_verification=None):
     """A manifest-shaped record, using the field names docs/app.js filters on.
 
     Contributed signals have to slot into the same facets as curated ones or
@@ -327,7 +343,45 @@ def build_entry(submission, measured, data_file):
             "notes": values.get("surveyNotes"),
         }
 
+    if "paSurvey" in entry and survey_verification:
+        entry["paSurvey"]["verification"] = survey_verification
+
     return entry
+
+
+def claims_survey_link(values):
+    """True when the submission ties the waveform to a published PA paper."""
+    return values.get("inPaSurvey") == "yes" or (
+        values.get("inPaSurvey") == "unsure" and bool(values.get("paperDoi")))
+
+
+def check_survey_link(values, args, report):
+    """Verify a survey cross-reference; return the record to store with it."""
+    if not claims_survey_link(values):
+        return None
+    doi = values.get("paperDoi")
+    if args.survey_verified_manually:
+        record = orcid_verify.manual(args.survey_verified_manually,
+                                     values.get("contributorOrcid"), doi)
+        report.note(f"Survey link verified manually: {args.survey_verified_manually}")
+        return record
+
+    record = orcid_verify.verify(values.get("contributorOrcid"), doi, args.github_user)
+    if record["status"] == "verified":
+        report.note(f"Survey link verified: ORCID {record['orcid']} is an author of {doi} "
+                    f"and links github.com/{record['githubUser']}.")
+        return record
+
+    reasons = " ".join(record["reasons"])
+    if args.allow_unverified_survey:
+        report.warn("Survey link is NOT verified and will be published as an unverified "
+                    f"claim. {reasons}")
+    else:
+        report.error(
+            "Survey link could not be verified as coming from an author of the paper. "
+            f"{reasons} Confirm authorship another way and pass --survey-verified-manually, "
+            "or pass --allow-unverified-survey to publish it labelled as unverified.")
+    return record
 
 
 def submission_name(values):
@@ -353,6 +407,19 @@ def main(argv=None):
         help=f"copy the waveform into {CONTRIB_ROOT} and write its sidecar",
     )
     parser.add_argument("--into", default=CONTRIB_ROOT, help="destination root when accepting")
+    parser.add_argument(
+        "--github-user",
+        help="GitHub account that opened the contribution issue, read from the issue itself; "
+             "used to verify a PA survey cross-reference")
+    parser.add_argument(
+        "--survey-verified-manually",
+        metavar="NOTE",
+        help="record that the maintainer confirmed authorship of the linked paper by other "
+             "means, and how")
+    parser.add_argument(
+        "--allow-unverified-survey",
+        action="store_true",
+        help="publish a survey cross-reference that could not be verified, labelled as unverified")
     args = parser.parse_args(argv)
 
     with open(args.submission, encoding="utf-8") as handle:
@@ -373,6 +440,7 @@ def main(argv=None):
     print()
 
     validate_metadata(schema, values, report)
+    survey_verification = check_survey_link(values, args, report)
 
     measured = None
     if args.signal:
@@ -402,7 +470,7 @@ def main(argv=None):
     dest_signal = os.path.join(dest_dir, os.path.basename(args.signal))
     shutil.copy2(args.signal, dest_signal)
 
-    entry = build_entry(submission, measured, dest_signal)
+    entry = build_entry(submission, measured, dest_signal, survey_verification)
     sidecar = os.path.join(dest_dir, entry["id"] + SIDECAR_SUFFIX)
     with open(sidecar, "w", encoding="utf-8") as handle:
         json.dump({"entry": entry, "submission": submission, "measured": measured}, handle, indent=2)

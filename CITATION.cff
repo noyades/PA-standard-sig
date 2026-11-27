@@ -32,8 +32,8 @@ authors:
     orcid: "https://orcid.org/0000-0001-5061-9870"
   - given-names: Tarun Suman
     family-names: Cousik
-  - given-names: Woojun
-    family-names: Lee
+  - given-names: Rohit
+    family-names: Rangaraj
 license: MIT
 repository-code: "https://github.com/noyades/PA-standard-sig"
 url: "https://noyades.github.io/PA-standard-sig/"

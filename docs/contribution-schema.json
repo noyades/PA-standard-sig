@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "Field definitions for a contributed signal. This file is the single source of truth: docs/contribute.js renders the form from it and scripts/ingest_submission.py validates against it, so a field added here reaches both sides at once.",
   "conditionSyntax": "A condition is {\"field\": <id>, \"in\": [<values>]}. A field is shown when its showWhen condition passes, and is required when required is true, or when required is a condition that passes. Absent showWhen means always shown.",
   "sections": [
@@ -372,6 +372,17 @@
             { "value": "representative", "label": "Representative — same standard and settings, not the original file" }
           ],
           "help": "Most papers do not describe their test waveform precisely enough to reconstruct exactly. Saying so here keeps the cross-reference from reading as stronger evidence than it is."
+        },
+        {
+          "id": "contributorOrcid",
+          "label": "Your ORCID iD",
+          "type": "text",
+          "required": { "field": "inPaSurvey", "in": ["yes"] },
+          "showWhen": { "field": "inPaSurvey", "in": ["yes", "unsure"] },
+          "placeholder": "0000-0002-1825-0097",
+          "pattern": "^(https?://orcid[.]org/)?[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$",
+          "patternHelp": "Sixteen characters in four groups, e.g. 0000-0002-1825-0097; the last may be X.",
+          "help": "Only an author of the paper can link a waveform to it. The maintainer checks that this iD is on the paper in Crossref and that your ORCID record lists the GitHub account you open the contribution issue from (add it under Websites & social links on orcid.org). If the paper has no ORCID iDs on record, the maintainer will confirm with you another way."
         },
         {
           "id": "surveyNotes",

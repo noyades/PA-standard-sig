@@ -641,11 +641,22 @@ function renderSurveyLink(entry) {
   const heading = s.inSurvey === true
     ? "Cross-referenced to the Hua Wang PA survey"
     : "Possible PA survey cross-reference (unconfirmed)";
+  // Whether the link came from an author of the paper (scripts/orcid_verify.py).
+  // Entries filed before verification existed carry no record and say so.
+  const v = s.verification || null;
+  let verified;
+  if (v && v.status === "verified") {
+    verified = `<span class="chip chip-verified" title="ORCID ${escapeHtml(v.orcid || "")} is an author of this paper in Crossref and links the contributing GitHub account">Submitted by a paper author (ORCID-verified)</span>`;
+  } else if (v && v.status === "verified-manually") {
+    verified = `<span class="chip chip-verified" title="${escapeHtml(v.note || "")}">Submitted by a paper author (verified by a maintainer)</span>`;
+  } else {
+    verified = `<span class="chip chip-unverified">Not verified as coming from a paper author</span>`;
+  }
   return `
     <div class="survey-note">
       <h4>${heading}</h4>
       <p>${escapeHtml(label || "Reference details not supplied.")} ${link}</p>
-      <div class="summary-meta">${confidence}</div>
+      <div class="summary-meta">${confidence}${verified}</div>
       ${s.notes ? `<p class="survey-caveat">${escapeHtml(s.notes)}</p>` : ""}
     </div>`;
 }
