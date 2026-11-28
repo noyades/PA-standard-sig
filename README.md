@@ -206,7 +206,28 @@ This checks that each exported file faithfully carries the waveform MATLAB's 5G 
 
 To repeat it: `matlab -batch "addpath('Code/5G'); validate_5g"`, or `validate_5g('All', true)` for all 1,548 files.
 
-WiFi and single-carrier validation are in progress.
+**WiFi** ([validate_wifi.m](Code/WiFi/validate_wifi.m), [validate_wifi_file.m](Code/WiFi/validate_wifi_file.m)). The WiFi files carry no sidecar or payload seed, so everything is recovered from the file, as an analyzer would:
+
+- **Integrity and spectrum.** As for 5G NR, plus a check that every packet sits where the generator places it: one packet every packet length plus 16 µs of idle, starting at sample 0.
+- **Blind receiver.** Only standard WLAN Toolbox functions are used, on the first and the last packet: packet detection and timing, L-SIG parity, `wlanFormatDetect`, and the CRC of the format's own signal field (HT-SIG, VHT-SIG-A, HE-SIG-A or U-SIG). The detected format, MCS and bandwidth must match the file name. At 320 MHz the receiver works on the lowest 20 MHz subchannel, since the legacy functions stop at 160 MHz.
+- **Exact preamble.** The payload length is recovered from the file: from HT-SIG, from VHT-SIG-B, or for HE and EHT from the L-SIG duration together with the generators' 300-symbol rule. The packet is regenerated through the generator's own pipeline, and every field before the data must match the file. That includes fields the receiver does not decode, such as EHT-SIG, which carries the EHT MCS.
+- **Data.** The data EVM is measured against the constellation the file name claims. It must be within 3 dB of a perfect regenerated packet measured the same way. The bits themselves cannot be checked, because the 802.11 data field has no frame check sequence and the files have no seed.
+
+Both comparisons are self-tested on regenerated packets. A spot check covered the lowest and highest MCS for every standard and bandwidth, at both memory sizes: 30 files, 111 packets, including 320 MHz at 1.875x. All 30 passed:
+
+| Check | Worst case |
+| --- | --- |
+| Format, MCS and bandwidth decoded from the file match its name | 30 / 30 |
+| Signal-field CRC, first and last packet | all pass |
+| Preamble against the regenerated packet | −71.7 dB |
+| Data EVM above a perfect regenerated packet | +2.1 dB |
+| Power beyond the channel edge | −154.9 dBc |
+
+The WiFi files have an EVM floor of their own. Even a perfect regenerated packet measures −43 dB of data EVM for HT and VHT at 20 MHz, about −50 dB for HE and EHT at 20 MHz, and −56 to −72 dB at 160 and 320 MHz. The cause is band-limiting: the filter at the channel edge spreads the abrupt transitions between OFDM symbols a little into the neighbouring symbols. In every case the floor is at least 12 dB below the 802.11 transmitter EVM limit for that MCS (−28 dB for 64-QAM up to −38 dB for 4096-QAM). When measuring a PA's EVM with these files, especially at the highest MCS, measure the file itself on the same analyzer first and treat that as the baseline. The per-file floors are the `selfTestDataEvmDb` column of [wifi_validation.csv](Validation/wifi_validation.csv).
+
+To repeat it: `matlab -batch "addpath('Code/WiFi'); validate_wifi"`, or `validate_wifi('All', true)` for all 346 files.
+
+Single-carrier validation is in progress.
 
 ## Requirements
 
