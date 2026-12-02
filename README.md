@@ -91,7 +91,7 @@ None of the following changes a file's PAPR or how a PA responds to it. They mat
 - **HARQ retransmissions.** Each transport block is sent in four consecutive slots, at redundancy versions 0, 2, 3 and 1. New data starts every fourth slot; the slots in between carry the same block coded differently. Set the analyzer's redundancy-version sequence to `0 2 3 1` with one HARQ process.
 - **Downlink limited-buffer rate matching.** Downlink files use limited-buffer rate matching as MATLAB's 5G Toolbox computes it. The toolbox counts the code blocks C in TS 38.212 §5.4.2.1 on the reference LBRM block size; reading C as the code-block count of the block actually sent gives a different buffer for about half the downlink transport blocks. An analyzer using the second reading decodes the first transmission but fails on the retransmission slots. Uplink files do not use limited-buffer rate matching.
 - **High code rate in the SS-block slot (downlink, top MCS).** PDSCH is rate-matched around the SS block, which shrinks that slot. In 32 of the 522 downlink files (16 bandwidth/SCS/MCS combinations, all at MCS 24 or above), the first transmission in the SS-block slot exceeds code rate 0.95, which TS 38.214 does not require a UE to decode; in 20 of them it exceeds 1.0, so that slot cannot carry the block on its own. An analyzer that decodes slot by slot reports a CRC failure there; a HARQ-combining receiver decodes the block from its retransmissions. [5g_first_tx_rate.csv](Validation/5g_first_tx_rate.csv) lists the worst first-transmission rate for every downlink configuration.
-- **The idle pad is not silent.** Each file ends with a short pad that fills the memory size exactly. The transmit filter is applied to the file as one period of a loop, so its response to the burst rings into the pad from both ends. Where the pad is only tens of microseconds, that ringing sits 30–55 dB below the burst rather than at the noise floor.
+- **The idle pad starts with a fade-out.** Each file ends with a short pad that fills the memory size exactly. Its first half cyclic prefix (0.3–2.3 µs, depending on the subcarrier spacing) carries the last symbol fading out on a raised cosine, as 802.11 symbol windowing does (see [Transmit shaping and EVM](#transmit-shaping-and-evm)). Averaged over a pad of only tens of microseconds, that fade reads 15–37 dB below the burst (the `padDb` column of [5g_dl_validation.csv](Validation/5g_dl_validation.csv)). The rest of the pad is quiet: 80–139 dB below the burst on average, with its loudest sample 61–94 dB down. Uplink files made before the transmit shaping, which are being replaced, have no fade-out; instead, filter ringing fills their pad 30–55 dB below the burst.
 
 #### WiFi Generation Methodology
 
@@ -186,21 +186,25 @@ The published files are checked by demodulating the files themselves, the bytes 
 **5G NR** ([validate_5g.m](Code/5G/validate_5g.m), [validate_5g_file.m](Code/5G/validate_5g_file.m)). For each file:
 
 - **Integrity.** The file's length, sample format, peak of 1.0, and declared sample rate agree with its sidecar.
+- **Peak location.** The file's peak must be a sample a receiver reads, not one in the part of each cyclic prefix the transmit shaping may change (see [Transmit shaping and EVM](#transmit-shaping-and-evm)). The `freePeakOverDb` column must be at most 0.1 dB, which allows for resampling to the export rate.
 - **Spectrum.** Power beyond the channel edge.
 - **Receiver.** The file is OFDM-demodulated and decoded as a UE or gNB receiver would. Every transport block must pass its CRC and match the payload regenerated from the sidecar seed. Every retransmission slot must equal the decoded block re-encoded at its redundancy version, bit for bit.
 - **Grid comparison.** Every active resource element (data, DM-RS, PDCCH, SS block) is compared with the regenerated waveform.
 
 The receiver is also run on the regenerated waveform as a self-test, so a receiver error cannot be mistaken for a bad file.
 
-A stratified spot check covered the lowest and highest MCS for every link direction, waveform, bandwidth and subcarrier spacing, at both memory sizes: 54 files, 273 transport blocks, 1,050 slots. All 54 passed:
+Every downlink file was validated: 522 files, 2,639 transport blocks, 10,150 slots. All 522 passed ([5g_dl_validation.csv](Validation/5g_dl_validation.csv)):
 
 | Check | Worst case |
 | --- | --- |
-| Transport blocks decoded, payload matched | 273 / 273 |
-| Slots bit-exact against the re-encoded block | 1,050 / 1,050 |
-| Grid EVM against the regenerated waveform | −56.6 dB |
-| Power beyond the channel edge | −153.4 dBc |
+| Transport blocks decoded, payload matched | 2,639 / 2,639 |
+| Slots bit-exact against the re-encoded block | 10,150 / 10,150 |
+| Grid EVM against the regenerated waveform | −84.0 dB (5 MHz); −92 to −127 dB at wider channels |
+| Peak location (`freePeakOverDb`) | −0.02 dB |
+| Power beyond the channel edge | −153.6 dBc |
 | Declared sample rate error | 0 ppm |
+
+The uplink files are being regenerated with the same transmit shaping and will be validated in full when that finishes; until then, [5g_validation.csv](Validation/5g_validation.csv) holds the earlier spot check, made on files from before the shaping.
 
 This checks that each exported file faithfully carries the waveform MATLAB's 5G Toolbox generated. It is not an independent check of the 3GPP configuration itself, since the receiver takes its channel and DM-RS positions from the same toolbox. The independent check so far is a set of spot measurements on Rohde & Schwarz equipment; a broader one on a third-party analyzer is planned. The findings above under [Before demodulating a 5G NR file](#before-demodulating-a-5g-nr-file) came out of this validation.
 
@@ -208,24 +212,43 @@ To repeat it: `matlab -batch "addpath('Code/5G'); validate_5g"`, or `validate_5g
 
 **WiFi** ([validate_wifi.m](Code/WiFi/validate_wifi.m), [validate_wifi_file.m](Code/WiFi/validate_wifi_file.m)). The WiFi files carry no sidecar or payload seed, so everything is recovered from the file, as an analyzer would:
 
-- **Integrity and spectrum.** As for 5G NR, plus a check that every packet sits where the generator places it: one packet every packet length plus 16 µs of idle, starting at sample 0.
+- **Integrity, peak location and spectrum.** As for 5G NR, plus a check that every packet sits where the generator places it: one packet every packet length plus 16 µs of idle, starting at sample 0.
 - **Blind receiver.** Only standard WLAN Toolbox functions are used, on the first and the last packet: packet detection and timing, L-SIG parity, `wlanFormatDetect`, and the CRC of the format's own signal field (HT-SIG, VHT-SIG-A, HE-SIG-A or U-SIG). The detected format, MCS and bandwidth must match the file name. At 320 MHz the receiver works on the lowest 20 MHz subchannel, since the legacy functions stop at 160 MHz.
 - **Exact preamble.** The payload length is recovered from the file: from HT-SIG, from VHT-SIG-B, or for HE and EHT from the L-SIG duration together with the generators' 300-symbol rule. The packet is regenerated through the generator's own pipeline, and every field before the data must match the file. That includes fields the receiver does not decode, such as EHT-SIG, which carries the EHT MCS.
-- **Data.** The data EVM is measured against the constellation the file name claims. It must be within 3 dB of a perfect regenerated packet measured the same way. The bits themselves cannot be checked, because the 802.11 data field has no frame check sequence and the files have no seed.
+- **Data.** The data EVM is measured against the constellation the file name claims. It must be within 3 dB of a perfect regenerated packet measured the same way, or below -80 dB. The second condition exists because wide EHT channels reach a floor of about -113 dB, where a 3 dB margin only reflects rounding-level differences far below what any instrument can resolve. The bits themselves cannot be checked, because the 802.11 data field has no frame check sequence and the files have no seed.
 
-Both comparisons are self-tested on regenerated packets. A spot check covered the lowest and highest MCS for every standard and bandwidth, at both memory sizes: 30 files, 111 packets, including 320 MHz at 1.875x. All 30 passed:
+Both comparisons are self-tested on regenerated packets. Every file was validated: 346 files, 1,106 packets, including 320 MHz at 1.875x. All 346 passed ([wifi_validation.csv](Validation/wifi_validation.csv)):
 
 | Check | Worst case |
 | --- | --- |
-| Format, MCS and bandwidth decoded from the file match its name | 30 / 30 |
+| Format, MCS and bandwidth decoded from the file match its name | 346 / 346 |
 | Signal-field CRC, first and last packet | all pass |
-| Preamble against the regenerated packet | −71.7 dB |
-| Data EVM above a perfect regenerated packet | +2.1 dB |
+| Preamble against the regenerated packet | −77.3 dB |
+| Data EVM | −72.5 dB (HT/VHT 20 MHz) |
+| Peak location (`freePeakOverDb`) | +0.004 dB |
 | Power beyond the channel edge | −154.9 dBc |
 
-The WiFi files have an EVM floor of their own. Even a perfect regenerated packet measures −43 dB of data EVM for HT and VHT at 20 MHz, about −50 dB for HE and EHT at 20 MHz, and −56 to −72 dB at 160 and 320 MHz. The cause is band-limiting: the filter at the channel edge spreads the abrupt transitions between OFDM symbols a little into the neighbouring symbols. In every case the floor is at least 12 dB below the 802.11 transmitter EVM limit for that MCS (−28 dB for 64-QAM up to −38 dB for 4096-QAM). When measuring a PA's EVM with these files, especially at the highest MCS, measure the file itself on the same analyzer first and treat that as the baseline. The per-file floors are the `selfTestDataEvmDb` column of [wifi_validation.csv](Validation/wifi_validation.csv).
+A peak-location figure a few thousandths of a dB above zero is expected. A cyclic prefix is a copy of the end of its symbol, so its first samples nearly equal samples a receiver reads. The check is there to catch a peak the shaping built, which would show up as tenths of a dB or more.
 
 To repeat it: `matlab -batch "addpath('Code/WiFi'); validate_wifi"`, or `validate_wifi('All', true)` for all 346 files.
+
+### Transmit shaping and EVM
+
+Every file is band-limited at the channel edge so that a signal generator plays exactly the channel and nothing beyond it. A steep filter alone has a cost: it spreads the abrupt transitions between OFDM symbols into the neighbouring symbols' FFT windows. Earlier versions of the library had an EVM floor from this of −43 dB for HT and VHT at 20 MHz and −57 dB for 5G NR at 5 MHz.
+
+The current files remove that floor without giving up the band limit. The ideal waveform is first crossfaded with a raised cosine inside the first half of every cyclic prefix, the 802.11 symbol windowing confined to samples no receiver reads. A band-limited waveform is then fitted by least squares ([papr_cp_shape.m](Code/WiFi/papr_cp_shape.m)). It matches the ideal on every sample a receiver reads, the FFT windows and the second half of each prefix, and leans on the crossfaded waveform elsewhere. The 5G NR sidecars record this as `"txShaping": "papr_cp_shape+crossfade"`. A shaped candidate is discarded if any sample in the free region exceeds the waveform's peak, so the PAPR of every file is set by samples a receiver reads.
+
+The floor a perfect regenerated packet reaches through this pipeline, the `selfTestDataEvmDb` column of [wifi_validation.csv](Validation/wifi_validation.csv), is now:
+
+| Files | Data EVM floor |
+| --- | --- |
+| HT and VHT, 20 MHz | −73 dB |
+| HT and VHT, 40 to 160 MHz | −85 to −92 dB |
+| HE and EHT, 20 MHz | −85 to −88 dB |
+| HE and EHT, 40 to 320 MHz | −99 to −115 dB |
+| 5G NR downlink (grid EVM) | −84 dB at 5 MHz, −92 to −130 dB wider |
+
+These are 35 dB or more below the 802.11 transmitter EVM limit at every MCS (−28 dB for 64-QAM up to −38 dB for 4096-QAM), and below what signal generators and analyzers resolve, typically −50 to −60 dB. A PA measurement with these files is therefore limited by the instruments, not the files. Measure the file through the generator and analyzer alone first, and treat that as the baseline.
 
 Single-carrier validation is in progress.
 

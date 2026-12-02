@@ -7,7 +7,9 @@ function r = validate_5g_file(binPath)
 %
 %   1. Integrity. Length matches the sidecar and stays within the memory
 %      label, no NaN/Inf, peak magnitude 1.0, and the declared sample rate
-%      equals the rate implied by the loop duration.
+%      equals the rate implied by the loop duration. For shaped files, the
+%      peak must not lie in the samples the shaping may change (reported as
+%      freePeakOverDb, at most 0.1 dB).
 %   2. Spectrum. Power beyond the channel edge, and power in the idle pad.
 %   3. Standard receiver. The file is brought to the nominal Nfft x SCS rate,
 %      OFDM-demodulated, scaled by one least-squares gain from DM-RS and
@@ -95,6 +97,36 @@ else
 end
 if ~(r.lengthOK && r.finiteOK && r.peakOK && r.configOK && r.fsOK)
     failures{end+1} = 'integrity';
+end
+
+%% 1b. Where the peak is
+% Shaped files (txShaping in the sidecar) may change the first half of every
+% CP and a short fade after the burst, which no receiver reads. The file's
+% peak sets its PAPR and its 1.0 normalisation, so it must be a sample a
+% receiver reads, not something the shaping built where nobody looks. The
+% generator enforces this at its own rate; here it is checked on the file's
+% samples, with 0.1 dB for the shift that resampling to the export rate makes.
+if isfield(side, 'txShaping')
+    r.txShaping = side.txShaping;
+    % The mask is built at the generation rate, where the shaping ran, and
+    % mapped to the file's samples by time (export rates such as 1.2207x
+    % have no integer CP lengths). A file sample counts as free only when
+    % the generation-rate samples on both sides of it are free.
+    [cfgG, infoG] = papr_5g_config(side.direction, side.bandwidthMHz, side.scsKHz, ...
+        side.mcs, genOsf, o);
+    Lg = side.burstSamples + side.padSamples;
+    freeG = papr_5g_free_mask(infoG, cfgG, side.burstSamples, Lg);
+    tg = (0:r.samples-1).' * (Lg / r.samples);
+    i0 = floor(tg) + 1;
+    freeX = freeG(i0) & freeG(mod(i0, Lg) + 1);
+    r.freePeakOverDb = 20*log10(max(abs(x(freeX))) / max(abs(x(~freeX))));
+    clear freeG freeX tg i0 cfgG infoG
+    if r.freePeakOverDb > 0.1
+        failures{end+1} = 'free-peak';
+    end
+else
+    r.txShaping = 'none';
+    r.freePeakOverDb = NaN;
 end
 
 %% 2. Spectrum

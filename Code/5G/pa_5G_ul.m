@@ -246,22 +246,33 @@ if runGen || runAll
     passHz = (6*info.nrb + 0.5) * SCS * 1e3;
     stopHz = BW * 1e6 / 2;
 
+    % Samples the shaping may change: the first half of every cyclic prefix
+    % (see papr_cp_shape). The symbol grid is the same for every candidate.
+    freeMask = papr_5g_free_mask(info, cfgNR, fit.burstSamples, fit.burstSamples + fit.padSamples);
+    shapeStats = [];
+
     matched = false;
     for attempt = 1:max_attempts
         seed = randi([1 2^20]);
         tx_burst = papr_5g_generate(cfgNR, genMeta, fit.unitsToGen, 0, seed);
         tx_burst = tx_burst(1:fit.burstSamples, :);
 
-        % Pad to the memory budget, then filter the whole loop as one period
-        % so it stays band-limited across the wrap when the generator plays
-        % it end to end. PAPR is measured on the filtered burst, i.e. on
-        % what is exported.
-        final_waveform = papr_loop_filter([tx_burst; zeros(fit.padSamples, size(tx_burst,2))], ...
-            info.fs, passHz, stopHz);
+        % Pad to the memory budget and band-limit the whole loop as one
+        % period, so it stays band-limited across the wrap when the
+        % generator plays it end to end. papr_cp_shape keeps the spectrum of
+        % papr_loop_filter but moves the filter's ringing out of the FFT
+        % windows into the start of each cyclic prefix: filtering alone left
+        % a -57 dB EVM floor at 5 MHz. PAPR is measured on the shaped burst,
+        % i.e. on what is exported, with the same definition as the targets.
+        % Fit to the ideal crossfaded inside the free half-CPs
+        % (papr_5g_crossfade), so there are no hard symbol edges to cancel.
+        [final_waveform, current_papr_db, shapeStats] = papr_shape_loop( ...
+            papr_5g_crossfade([tx_burst; zeros(fit.padSamples, size(tx_burst,2))], info, cfgNR, fit.burstSamples), ...
+            info.fs, passHz, stopHz, ...
+            freeMask, fit.burstSamples, ...
+            @(b) papr_burst_db(b, genMeta, fit.unitsToGen, measureDataFieldOnly), ...
+            target_mean_papr_db, tolerance_db, shapeStats, 0.01);
         tx_burst = final_waveform(1:fit.burstSamples, :);
-
-        % Same definition as the targets, so the comparison is meaningful.
-        current_papr_db = papr_burst_db(tx_burst, genMeta, fit.unitsToGen, measureDataFieldOnly);
 
         if abs(current_papr_db - target_mean_papr_db) <= tolerance_db
             matched = true;
@@ -305,7 +316,7 @@ if runGen || runAll
                 'slotAllocation', info.slotAllocation, 'period', info.period, ...
                 'measureMode', modeTag, 'paprDb', current_papr_db, ...
                 'targetMeanDb', target_mean_papr_db, 'targetStdDb', target_std_papr_db, ...
-                'txFilterPassHz', passHz, 'txFilterStopHz', stopHz, ...
+                'txFilterPassHz', passHz, 'txFilterStopHz', stopHz, 'txShaping', 'papr_cp_shape+crossfade', ...
                 'format', 'float32 interleaved I,Q, peak 1.0', 'seed', seed);
             sideID = fopen(fullfile(sigPath, [baseName '.json']), 'w');
             fwrite(sideID, jsonencode(side, 'PrettyPrint', true), 'char');
@@ -314,7 +325,9 @@ if runGen || runAll
         end
     end
     if ~matched
-        warning('pa_5G_ul:NoMatch', ...
+        % An error, not a warning: nothing was written, so a file already on
+        % disk would otherwise survive a forced batch looking regenerated.
+        error('pa_5G_ul:NoMatch', ...
             ['No burst landed within %.2f dB of the %.3f dB target in %d attempts. ' ...
              'The measured spread for this combination is %.3f dB, so widen ' ...
              'tolerance_db or confirm papr_5g_targets.csv is current.'], ...

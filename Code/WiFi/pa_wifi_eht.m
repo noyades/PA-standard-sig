@@ -373,6 +373,13 @@ if runGen || runAll
     passHz = papr_wlan_edge_hz(cfgEHT);
     stopHz = BW * 1e6 / 2;
 
+    % Samples the shaping may change: the first half of every cyclic prefix
+    % and a little silence around each packet (see papr_cp_shape). The
+    % packet structure is the same for every candidate, so find it once.
+    loopLen = numPackets * samples_per_packet + remaining_samples;
+    [freeMask, ~, freeLayout] = papr_wlan_free_mask(cfgEHT, osf, numPackets, idleTime, loopLen);
+    shapeStats = [];
+
     matched = false;
     for attempt = 1:max_attempts
         psduBits = randi([0 1], 8*octets*numPackets, 1);
@@ -380,18 +387,27 @@ if runGen || runAll
             'NumPackets', numPackets, ...
             'IdleTime', idleTime*1e-6, ...
             'OversamplingFactor', osf, ...
+            'WindowTransitionTime', 0, ...
             'ScramblerInitialization', randi([1 127]));
 
-        % Pad to the memory budget, then filter the whole loop as one period
-        % so it stays band-limited across the wrap when the generator plays
-        % it end to end. PAPR is measured on the filtered burst, i.e. on
-        % what is exported.
-        final_waveform = papr_loop_filter([tx_burst; zeros(remaining_samples, size(tx_burst,2))], ...
-            fsGen, passHz, stopHz);
-        tx_burst = final_waveform(1:size(tx_burst,1), :);
-
-        % Same definition as the targets, so the comparison is meaningful.
-        current_papr_db = papr_burst_db(tx_burst, genPaprMeta, numPackets, measureDataFieldOnly);
+        % Pad to the memory budget and band-limit the whole loop as one
+        % period, so it stays band-limited across the wrap when the
+        % generator plays it end to end. The burst is generated without
+        % symbol windowing and band-limited by papr_cp_shape, which keeps
+        % the spectrum of papr_loop_filter but moves the filter's ringing
+        % out of the FFT windows into the start of each cyclic prefix:
+        % filtering alone left a -46 dB EVM floor at 20 MHz. PAPR is
+        % measured on the shaped burst, i.e. on what is exported.
+        % The fit is to the ideal crossfaded inside the free half-CPs
+        % (papr_wlan_crossfade): with hard symbol edges to cancel, the free
+        % samples of some loops grew 20 dB above the waveform's peak.
+        nBurst = size(tx_burst, 1);
+        [final_waveform, current_papr_db, shapeStats] = papr_shape_loop( ...
+            papr_wlan_crossfade([tx_burst; zeros(remaining_samples, size(tx_burst, 2))], freeLayout), ...
+            fsGen, passHz, stopHz, ...
+            freeMask, nBurst, @(b) papr_burst_db(b, genPaprMeta, numPackets, measureDataFieldOnly), ...
+            target_mean_papr_db, tolerance_db, shapeStats, 0.01);
+        tx_burst = final_waveform(1:nBurst, :);
 
         if abs(current_papr_db - target_mean_papr_db) <= tolerance_db
             matched = true;
@@ -425,7 +441,9 @@ if runGen || runAll
         end
     end
     if ~matched
-        warning('pa_wifi_eht:NoMatch', ...
+        % An error, not a warning: nothing was written, so a file already on
+        % disk would otherwise survive a forced batch looking regenerated.
+        error('pa_wifi_eht:NoMatch', ...
             ['No burst landed within %.2f dB of the %.3f dB target in %d attempts. ' ...
              'The measured spread for this combination is %.3f dB, so widen ' ...
              'tolerance_db or confirm papr_targets.csv is current.'], ...

@@ -9,7 +9,9 @@ function r = validate_wifi_file(binPath)
 %      length that resamples exactly to the native rate (file length / osf).
 %   2. Spectrum. Power beyond the channel edge.
 %   3. Layout. Packets found by their energy; they must sit on the stride
-%      the generator uses (packet + 16 us idle) from sample 0.
+%      the generator uses (packet + 16 us idle) from sample 0. Once the
+%      payload length is known, the file's peak must not lie in the samples
+%      the shaping may change (reported as freePeakOverDb, at most 0.1 dB).
 %   4. Blind receiver, standard toolbox functions only, on the first and the
 %      last packet: packet detection and symbol timing, L-SIG parity,
 %      wlanFormatDetect (must report the format the file name claims), and
@@ -18,7 +20,7 @@ function r = validate_wifi_file(binPath)
 %   5. Exact preamble. The payload length is recovered from the file (HT-SIG
 %      length, VHT-SIG-B length, or for HE/EHT the length that reproduces the
 %      decoded L-SIG bit for bit), the packet is regenerated with that
-%      configuration and passed through the same loop filter, and every
+%      configuration and passed through the same shaping, and every
 %      field before the data -- including VHT-SIG-B and EHT-SIG, which this
 %      receiver does not decode -- must match the file. A self-test runs the
 %      same comparison between two regenerated packets with different
@@ -27,10 +29,12 @@ function r = validate_wifi_file(binPath)
 %      LTF) and its EVM measured against the nearest point of the
 %      constellation the file name claims. It must be within 3 dB of what a
 %      perfect regenerated packet reaches through the same pipeline and
-%      receiver, reported as selfTestDataEvmDb. That floor is set by
-%      band-limiting: the steep filter at the channel edge spreads the abrupt
-%      transitions between OFDM symbols into neighbouring FFT windows. It is
-%      about -43 dB for HT/VHT at 20 MHz and lower at wider bandwidths. There is no seed, so
+%      receiver, reported as selfTestDataEvmDb, or below -80 dB. Files made before
+%      papr_cp_shape had a floor set by band-limiting -- the steep filter at
+%      the channel edge spread the transitions between OFDM symbols into the
+%      next FFT window, about -43 dB for HT/VHT at 20 MHz with this receiver
+%      -- and still pass against that older pipeline only if regenerated
+%      references use it too, so regenerate rather than mix. There is no seed, so
 %      the bits themselves cannot be checked; the 802.11 data field carries
 %      no frame check sequence.
 %
@@ -93,7 +97,6 @@ if r.outOfBandDb > -100
 end
 
 y = papr_loop_resample(x, round(nNative));   % exact: the loop is periodic and band-limited
-clear x
 N = numel(y);
 
 %% Claimed configuration (payload length recovered below)
@@ -115,6 +118,11 @@ win = round(4 * Ns);
 sm = movmean(abs(y).^2, win);
 on = sm > 0.05 * level;
 edges = find(diff([false; on]) == 1);
+% A packet is on for at least its 20 us legacy preamble. Shorter runs are
+% the 0.4 us fade-in of the first packet, which papr_wlan_crossfade puts at
+% the end of the file because the file plays as a loop.
+ends = find(diff([on; false]) == -1);
+edges = edges(ends - edges + 1 >= 8 * Ns);
 starts = max(1, edges - round(win/2));        % movmean centres the window
 r.numPackets = numel(edges);
 
@@ -175,17 +183,39 @@ if ~r.layoutOK
     failures{end+1} = 'layout';
 end
 
+%% 5b. Where the peak is
+% The shaping may change the first half of every CP and 0.4 us around each
+% packet, which no receiver reads. The file's peak sets its PAPR and its
+% 1.0 normalisation, so it must be a sample a receiver reads, not something
+% the shaping built where nobody looks. The generator enforces this at 4x;
+% here it is checked on the file's own samples. Resampling to the export
+% rate moves peaks by hundredths of a dB, hence the 0.1 dB allowance.
+if r.layoutOK
+    freeX = papr_wlan_free_mask(cfg, osf, r.numPackets, idleUs, n);
+    r.freePeakOverDb = 20*log10(max(abs(x(freeX))) / max(abs(x(~freeX))));
+else
+    r.freePeakOverDb = NaN;
+end
+clear x freeX
+if r.freePeakOverDb > 0.1
+    failures{end+1} = 'free-peak';
+end
+
 passHz = papr_wlan_edge_hz(cfg);
 stopHz = fs / 2;
-% Compare from 1 us in to one symbol short of the data field. The toolbox's
-% default windowing is cyclic: it wraps the last data symbol's window tail
-% onto the first samples of the packet, and the loop filter spreads the
-% first data symbol back across the preamble's last microseconds. Both
-% depend on the payload, which the file does not let us reproduce.
+% Compare from 1 us in to one symbol short of the data field. The shaping
+% lets the samples just before a packet and at the start of each CP move,
+% and the first data symbol's ringing reaches back across the preamble's
+% last microseconds. Both depend on the payload and on the neighbouring
+% packets, which the file does not let us reproduce.
 guard = round(4 * Ns);
 cmp = (Ns + 1):(dataStart - 1 - guard);
-ref = filtered_packet(cfg, N, 1, fs, passHz, stopHz, 11);
-ref2 = filtered_packet(cfg, N, 1, fs, passHz, stopHz, 12);
+ref = filtered_packet(cfg, N, fs, passHz, stopHz, 11);
+ref2 = filtered_packet(cfg, N, fs, passHz, stopHz, 12);
+% The first half of every CP is the shaping's to use and follows the
+% payload, so only the samples a receiver reads are compared.
+freeN = papr_wlan_free_mask(cfg, 1, 1, 0, numel(ref));
+cmp = cmp(~freeN(cmp));
 r.selfTestPreambleDb = evm_db(ref(cmp), ref2(cmp));
 lastStart = expectedStarts(end);
 r.preambleEvmDb = max(evm_db(ref(cmp), y(cmp)), ...
@@ -208,11 +238,12 @@ if ~r.lastPacketOK
 end
 r.dataEvmDb = max(data_evm_db(y, 1, cfg, std, ind), data_evm_db(y, lastStart, cfg, std, ind));
 % The floor a perfect packet reaches through the same generator pipeline
-% and receiver. Band-limiting OFDM symbol transitions at the channel edge
-% sets it, and it differs by standard and bandwidth (about -43 dB for HT at
-% 20 MHz), so the file is judged against it rather than a fixed number.
+% and receiver. It differs by standard and bandwidth, so the file is judged
+% against it rather than a fixed number. Below -80 dB the 3 dB margin only
+% measures rounding-level differences (wide EHT floors reach -113 dB, far
+% below what any instrument resolves), so a file that low passes outright.
 r.selfTestDataEvmDb = data_evm_db(ref, 1, cfg, std, ind);
-if r.dataEvmDb > r.selfTestDataEvmDb + 3 || r.dataEvmDb > -30
+if (r.dataEvmDb > r.selfTestDataEvmDb + 3 && r.dataEvmDb > -80) || r.dataEvmDb > -30
     failures{end+1} = 'data-evm';
 end
 
@@ -391,21 +422,26 @@ names = struct('ht', 'HTData', 'vht', 'VHTData', 'he', 'HEData', 'eht', 'EHTData
 name = names.(std);
 end
 
-function ref = filtered_packet(cfg, N, startSample, fs, passHz, stopHz, seed)
-% One regenerated packet at the file's position in a loop of the file's
-% length, through the generator's own pipeline: generated at 4x with the
-% toolbox's default symbol windowing (the export calls do not override it),
-% loop-filtered at 4x, then resampled exactly to the native rate.
+function ref = filtered_packet(cfg, N, fs, passHz, stopHz, seed)
+% One regenerated packet through the generator's own pipeline: generated at
+% 4x without symbol windowing, crossfaded inside the free half-CPs
+% (papr_wlan_crossfade), band-limited by papr_cp_shape at 4x, then
+% resampled exactly to the native rate. The shaping is local -- its
+% ringing dies out within a few microseconds -- so the packet sits in a
+% loop with 64 us of silence rather than one of the file's length.
 genOsf = 4;
 s = RandStream('twister', 'Seed', seed);
 bits = randi(s, [0 1], 8 * payload_octets(cfg), 1);
 pkt = wlanWaveformGenerator(papr_bits_arg(cfg, bits), cfg, 'NumPackets', 1, ...
-    'IdleTime', 0, 'OversamplingFactor', genOsf);
-loop = zeros(genOsf * N, 1);
-loop(genOsf * (startSample - 1) + (1:size(pkt, 1))) = pkt(:, 1);
-loop = papr_loop_filter(loop, genOsf * fs, passHz, stopHz);
-loop = papr_loop_resample(loop, N);
-ref = loop(startSample - 1 + (1:round(size(pkt, 1) / genOsf)));
+    'IdleTime', 0, 'OversamplingFactor', genOsf, 'WindowTransitionTime', 0);
+M = min(N, ceil(size(pkt, 1) / genOsf) + round(64e-6 * fs));
+loop = zeros(genOsf * M, 1);
+loop(1:size(pkt, 1)) = pkt(:, 1);
+[free, ~, lay] = papr_wlan_free_mask(cfg, genOsf, 1, 0, numel(loop));
+loop = papr_wlan_crossfade(loop, lay);
+loop = papr_cp_shape(loop, genOsf * fs, passHz, stopHz, free, 300, 0.01, loop);
+loop = papr_loop_resample(loop, M);
+ref = loop(1:round(size(pkt, 1) / genOsf));
 end
 
 function n = payload_octets(cfg)

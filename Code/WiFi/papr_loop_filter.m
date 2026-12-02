@@ -16,23 +16,8 @@ function y = papr_loop_filter(x, fs, passHz, stopHz)
 %   across the wrap as well, so the file plays end to end without a glitch.
 %   Pass the complete loop, padding included, for that to hold.
 %
-%   See also PAPR_WLAN_EDGE_HZ.
+%   See also PAPR_LOOP_MASK, PAPR_CP_SHAPE, PAPR_WLAN_EDGE_HZ.
 
-if stopHz <= passHz
-    error('papr_loop_filter:BadEdges', ...
-        'stopHz (%.0f) must be above passHz (%.0f).', stopHz, passHz);
-end
-if stopHz > fs/2
-    error('papr_loop_filter:BadEdges', ...
-        'stopHz (%.0f) is beyond Nyquist (%.0f).', stopHz, fs/2);
-end
-
-n = size(x, 1);
-f = abs(((0:n-1).' - n*((0:n-1).' >= ceil(n/2))) * fs / n);   % |frequency| per DFT bin
-H = zeros(n, 1);
-H(f <= passHz) = 1;
-band = f > passHz & f < stopHz;
-H(band) = 0.5 * (1 + cos(pi * (f(band) - passHz) / (stopHz - passHz)));
-
-y = ifft(fft(x) .* H);
+% PAPR_LOOP_MASK checks the edges.
+y = ifft(fft(x) .* papr_loop_mask(size(x, 1), fs, passHz, stopHz));
 end
