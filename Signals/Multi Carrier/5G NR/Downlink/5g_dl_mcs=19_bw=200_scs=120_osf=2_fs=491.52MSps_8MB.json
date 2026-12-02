@@ -21,11 +21,12 @@
   "ssb": true,
   "pdcch": true,
   "measureMode": "data",
-  "paprDb": 11.881017710146667,
+  "paprDb": 11.90046990976743,
   "targetMeanDb": 11.9274159740533,
   "targetStdDb": 0.323393641620606,
   "txFilterPassHz": 9.51E+7,
   "txFilterStopHz": 1.0E+8,
+  "txShaping": "papr_cp_shape+crossfade",
   "format": "float32 interleaved I,Q, peak 1.0",
-  "seed": 639817
+  "seed": 888455
 }
