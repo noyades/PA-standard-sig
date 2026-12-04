@@ -1,5 +1,6 @@
 # MATLAB run logs and scratch output
 *.log
+*.err
 *.asv
 Code/WiFi/matlab_cli_check.txt
 
