@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contributing | PA Standard Signal Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero hero-doc">
+      <p class="eyebrow">PA Standard Signal Library &middot; Community</p>
+      <h1>Contributing</h1>
+      <p class="hero-copy">
+        How to offer a waveform to the library, what happens to it after you submit, and how to propose
+        other changes.
+      </p>
+      <nav class="hero-actions" aria-label="Site">
+        <a class="action-link" href="./index.html">Signal Browser</a>
+        <a class="action-link" href="./guide.html">Using the Files</a>
+        <a class="action-link" href="./papr.html">How PAPR Is Measured</a>
+        <a class="action-link" href="https://github.com/noyades/PA-standard-sig" target="_blank" rel="noreferrer">Repository</a>
+      </nav>
+    </header>
+
+    <main class="layout layout-doc">
+      <nav class="panel doc-toc" aria-label="On this page">
+        <p class="eyebrow">On this page</p>
+        <ol>
+          <li><a href="#signal">Offering a waveform</a></li>
+          <li><a href="#review">What happens next</a></li>
+          <li><a href="#survey">Linking a published PA</a></li>
+          <li><a href="#other">Other contributions</a></li>
+        </ol>
+      </nav>
+
+      <article class="panel doc-body">
+        <section id="signal">
+          <h2>1. Offering a waveform</h2>
+          <p>
+            Use the <a href="./contribute.html">Contribute a Signal</a> page. It reads your file in your own
+            browser; nothing is uploaded by the page. It then:
+          </p>
+          <ol>
+            <li>Detects the sample format (interleaved float32, float64 or int16 I/Q, or text).</li>
+            <li>
+              Measures PAPR and mean packet PAPR with the same rules as the catalog
+              (<a href="./papr.html">How PAPR Is Measured</a>), and checks them against what you declare.
+            </li>
+            <li>
+              Asks for the metadata the library needs: single- or multi-carrier; the standard, MCS and
+              bandwidth, or for a custom waveform the modulation, occupied bandwidth, filter, roll-off and
+              symbol rate; the sample rate and oversampling; and who generated it, with which tool, under
+              what licence.
+            </li>
+            <li>
+              Builds a <code>.zip</code> bundle holding the waveform and a <code>submission.json</code>,
+              and opens a prefilled GitHub issue for you to attach it to.
+            </li>
+          </ol>
+          <div class="doc-callout">
+            GitHub limits an issue attachment to 25&nbsp;MB. For a larger waveform, attach the metadata
+            alone and link the waveform from a file host in the issue.
+          </div>
+          <p>
+            The fields are defined in
+            <a href="https://github.com/noyades/PA-standard-sig/blob/main/docs/contribution-schema.json">contribution-schema.json</a>,
+            which the maintainers' ingest script validates against, so the page and the ingest cannot drift
+            apart.
+          </p>
+        </section>
+
+        <section id="review">
+          <h2>2. What happens next</h2>
+          <p>
+            Anyone with a GitHub account can offer a waveform, but only a maintainer can publish one. A
+            maintainer:
+          </p>
+          <ol>
+            <li>
+              Runs
+              <a href="https://github.com/noyades/PA-standard-sig/blob/main/scripts/ingest_submission.py">scripts/ingest_submission.py</a>
+              on the bundle. It re-measures the waveform rather than trusting the browser, and reports any
+              mismatch with the submitted figures.
+            </li>
+            <li>
+              On acceptance, the waveform is copied into <code>Signals/Contributed/</code> with a
+              <code>.contribution.json</code> sidecar that carries its metadata into the catalog.
+            </li>
+            <li>The change goes through a pull request, and the Signal Browser lists it after the next deploy.</li>
+          </ol>
+        </section>
+
+        <section id="survey">
+          <h2>3. Linking a published PA</h2>
+          <p>
+            A contribution can say which PA in the Hua Wang PA survey it was measured with. That link says
+            &ldquo;this is the waveform this PA was measured with&rdquo;, so it is accepted only from an
+            author of that paper. The check uses public records, with no login:
+          </p>
+          <ol>
+            <li>Your ORCID iD is well formed and its check digit is correct.</li>
+            <li>Crossref lists your ORCID iD among the authors of the paper's DOI.</li>
+            <li>
+              Your ORCID record lists, among its websites, the GitHub account that opened the issue. Only
+              you can edit your ORCID record, so this ties the two together.
+            </li>
+          </ol>
+          <p>
+            Many older papers carry no ORCID iDs in Crossref. Then a maintainer confirms authorship another
+            way, for example by email to the corresponding author, and records how. The browser shows which
+            kind of verification applies next to every survey link.
+          </p>
+        </section>
+
+        <section id="other">
+          <h2>4. Other contributions</h2>
+          <p>
+            For fixes, figures, generator changes or new signal families, open an
+            <a href="https://github.com/noyades/PA-standard-sig/issues">issue</a> or a pull request with:
+          </p>
+          <ol>
+            <li>A clear description of the signal type and its intended use.</li>
+            <li>The generation settings and assumptions.</li>
+            <li>Any PAPR or other statistical characterization that goes with it.</li>
+          </ol>
+          <p>
+            Changes to <code>main</code> go through pull requests. The full maintainer workflow, including
+            the ingest commands, is in the
+            <a href="https://github.com/noyades/PA-standard-sig#contributing">README</a>.
+          </p>
+        </section>
+      </article>
+    </main>
+  </div>
+</body>
+</html>
