@@ -25,6 +25,9 @@ function run_5g_all(varargin)
 %     'MCSTable'   '64QAM' (default) or '256QAM'.
 %     'Force'      true re-runs combinations whose outputs exist. Default
 %                  false.
+%     'Unshaped'   true re-runs only files whose JSON sidecar lacks a
+%                  txShaping entry (files from before transmit shaping),
+%                  so an interrupted forced batch can resume. Default false.
 %     'DryRun'     true prints the plan and runs nothing. Default false.
 %
 %   Every option is also readable from the shell through a PAPR_ALL_*
@@ -120,7 +123,7 @@ for iw = 1:numel(waveforms)
             wantMb = [];
             if doGen
                 for mb = opt.MB
-                    if opt.Force || ~gen_done(sigPath, opt.Direction, tag, mb)
+                    if opt.Force || ~gen_done(sigPath, opt.Direction, tag, mb, opt.Unshaped)
                         wantMb(end+1) = mb; %#ok<AGROW>
                     end
                 end
@@ -189,7 +192,7 @@ for j = 1:numel(jobs)
         evalin('base', sprintf('run(''%s'');', strrep(scriptPath, '''', '''''')));
         % A generation that finds no burst within tolerance of the target
         % ends in a warning, not an error, so check for the file itself.
-        if ~isempty(job.mb) && ~gen_done(sigPath, opt.Direction, job_tag(job, isUL), job.mb)
+        if ~isempty(job.mb) && ~gen_done(sigPath, opt.Direction, job_tag(job, isUL), job.mb, opt.Unshaped)
             error('run_5g_all:NoFile', ...
                 'no file written (no burst matched the target PAPR; see PAPR_GEN_ATTEMPTS)');
         end
@@ -218,6 +221,7 @@ addParameter(p, 'BW',        env_nums('PAPR_ALL_BW', []));
 addParameter(p, 'MCS',       env_nums('PAPR_ALL_MCS', 0:28));
 addParameter(p, 'MCSTable',  env_str('PAPR_ALL_MCS_TABLE', '64QAM'));
 addParameter(p, 'Force',     env_num('PAPR_ALL_FORCE', 0) ~= 0);
+addParameter(p, 'Unshaped',  env_num('PAPR_ALL_UNSHAPED', 0) ~= 0);
 addParameter(p, 'DryRun',    env_num('PAPR_ALL_DRYRUN', 0) ~= 0);
 parse(p, varargin{:});
 opt = p.Results;
@@ -246,10 +250,16 @@ tf = isfile(fullfile(figPath, sprintf('5g_%s_PAPRPDF_%s_%s.png', direction, mode
      isfile(fullfile(figPath, sprintf('5g_%s_PAPRCCDF_%s_%s.png', direction, modeTag, tag)));
 end
 
-function tf = gen_done(sigPath, direction, tag, mb)
+function tf = gen_done(sigPath, direction, tag, mb, needShaping)
 % The file name carries the sample rate, which the scripts compute; match it
-% with a wildcard rather than recomputing it here.
-tf = ~isempty(dir(fullfile(sigPath, sprintf('5g_%s_%s_osf=*_fs=*MSps_%gMB.bin', direction, tag, mb))));
+% with a wildcard rather than recomputing it here. With needShaping, a file
+% counts as done only if its sidecar records transmit shaping.
+d = dir(fullfile(sigPath, sprintf('5g_%s_%s_osf=*_fs=*MSps_%gMB.bin', direction, tag, mb)));
+tf = ~isempty(d);
+if tf && needShaping
+    side = fullfile(d(1).folder, [d(1).name(1:end-4) '.json']);
+    tf = isfile(side) && contains(fileread(side), '"txShaping"');
+end
 end
 
 function tag = job_tag(job, isUL)
