@@ -163,9 +163,13 @@ Two figures are measured directly from each published file by
 
 - **PAPR** -- `10*log10(peak power / mean power)` over the samples that carry
   signal. Inter-packet idle and the trailing pad are excluded; they are found
-  as runs of consecutive zeros rather than assumed, since a bare I/Q file does
-  not describe its own packet layout. Averaging those zeros in would drag the
-  denominator down and inflate the figure by a few tenths of a dB.
+  rather than assumed, since a bare I/Q file does not describe its own packet
+  layout. A run of at least 32 samples whose power is 70 dB or more below the
+  file's peak is idle. The threshold is set below the peak rather than at
+  zero because the transmit shaping band-limits the whole file, which leaves
+  the gaps and pad with a residue far below the signal instead of exact zeros.
+  Averaging the idle in would drag the denominator down and inflate the figure
+  by a few tenths of a dB.
 - **Mean packet PAPR** -- the same ratio computed inside each packet and
   averaged. It is only shown for a file that holds more than one packet; a
   long packet at a wide bandwidth fills the memory on its own, and averaging a

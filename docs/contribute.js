@@ -18,14 +18,21 @@ const REPOSITORY = {
 
 const SCHEMA_URL = "./contribution-schema.json";
 
-// Packet segmentation, mirroring IDLE_RUN_SAMPLES and MIN_PACKET_SAMPLES in
-// scripts/signal_analysis.py. A run of this many consecutive zero-power samples
-// is inter-packet idle or trailing pad rather than signal; a stretch of signal
-// shorter than MIN_PACKET_SAMPLES is a fragment, not a packet. Change either
-// here and it has to change there, or the browser stops agreeing with the
-// catalog.
+// Packet segmentation, mirroring QUIET_DB, IDLE_RUN_SAMPLES and
+// MIN_PACKET_SAMPLES in scripts/signal_analysis.py. A sample is quiet when its
+// power is at least QUIET_DB below the file's peak power; a run of
+// IDLE_RUN_SAMPLES consecutive quiet samples is inter-packet idle or trailing
+// pad rather than signal; a stretch of signal shorter than MIN_PACKET_SAMPLES,
+// or more than WEAK_PACKET_DB below the strongest packet, is not a packet.
+// Change any of them here and it has to change there, or the browser stops
+// agreeing with the catalog.
+const QUIET_DB = 70;
 const IDLE_RUN_SAMPLES = 32;
 const MIN_PACKET_SAMPLES = 256;
+// A stretch of signal whose mean power is more than this far below the
+// strongest packet's is residue (pad ringing), not a packet. Mirrors
+// WEAK_PACKET_DB in scripts/signal_analysis.py, where the choice is explained.
+const WEAK_PACKET_DB = 20;
 
 // Bytes per complex sample, by declared format.
 const SAMPLE_BYTES = {
@@ -429,7 +436,9 @@ function plausibility(view) {
 //                     for a waveform that has more than one packet
 //
 // Both exclude inter-packet idle and any trailing pad, found as runs of at
-// least IDLE_RUN_SAMPLES consecutive zeros. Averaging those zeros into the mean
+// least IDLE_RUN_SAMPLES consecutive quiet samples (QUIET_DB below the peak, so
+// the near-zero residue a band-limited pad carries counts as idle, and so do
+// exact zeros). The peak is found in a first pass. Averaging idle into the mean
 // power inflates PAPR by a few tenths of a dB, which is enough to disagree with
 // the curves the library publishes -- and matching those curves is the whole
 // point of showing a number here. Keep this in step with signal_analysis.py.
@@ -446,7 +455,16 @@ async function analyzeBinary(file, format, littleEndian) {
     Math.floor((8 * 1024 * 1024) / bytesPerSample) * bytesPerSample);
   const usableBytes = totalSamples * bytesPerSample;
 
-  const acc = newAccumulator();
+  // First pass: the file's peak power, which sets the quiet level.
+  let peak = 0;
+  for (let offset = 0; offset < usableBytes; offset += chunkBytes) {
+    const end = Math.min(offset + chunkBytes, usableBytes);
+    const buffer = await file.slice(offset, end).arrayBuffer();
+    const { iq, count } = decodeChunk(buffer, format, littleEndian);
+    peak = Math.max(peak, peakPower(iq, count));
+  }
+
+  const acc = newAccumulator(peak);
   for (let offset = 0; offset < usableBytes; offset += chunkBytes) {
     const end = Math.min(offset + chunkBytes, usableBytes);
     const buffer = await file.slice(offset, end).arrayBuffer();
@@ -509,21 +527,34 @@ async function analyzeText(file) {
   const count = iq.length / 2;
   if (count < 2) throw new Error("Fewer than two I,Q pairs could be parsed from the text.");
 
-  const acc = newAccumulator();
-  accumulate(acc, Float64Array.from(iq), count);
+  const samples = Float64Array.from(iq);
+  const acc = newAccumulator(peakPower(samples, count));
+  accumulate(acc, samples, count);
   return finishAnalysis(acc, { totalSamples: count, format: "csv-iq", malformedLines: malformed });
 }
 
-function newAccumulator() {
+// Largest finite instantaneous power in a chunk of interleaved I/Q.
+function peakPower(iq, count) {
+  let peak = 0;
+  for (let s = 0; s < count; s += 1) {
+    const i = iq[2 * s];
+    const q = iq[2 * s + 1];
+    if (!Number.isFinite(i) || !Number.isFinite(q)) continue;
+    const power = i * i + q * q;
+    if (power > peak) peak = power;
+  }
+  return peak;
+}
+
+function newAccumulator(filePeak) {
   return {
-    // Accepted packets, and the running totals across them.
-    peak: 0,
-    sum: 0,
-    count: 0,
-    sumI: 0,
-    sumQ: 0,
-    packetPaprSum: 0,
-    packets: 0,
+    // Power at or below which a sample is quiet. With an all-zero file the
+    // peak is 0 and every sample is quiet.
+    quietLevel: filePeak * Math.pow(10, -QUIET_DB / 10),
+
+    // Candidate packets, each {peak, sum, count, sumI, sumQ}. The weak-packet
+    // rule needs the strongest one, so they are kept until the end.
+    packetList: [],
 
     // The packet currently being walked.
     curPeak: 0,
@@ -532,12 +563,16 @@ function newAccumulator() {
     curSumI: 0,
     curSumQ: 0,
 
-    // Zeros seen since the last signal sample. They are only idle once the run
-    // reaches IDLE_RUN_SAMPLES; a shorter run belongs to the packet around it.
-    pendingZeros: 0,
+    // Quiet samples seen since the last signal sample, and their sums. They
+    // are only idle once the run reaches IDLE_RUN_SAMPLES; a shorter run
+    // belongs to the packet around it, power and all.
+    pendingQuiet: 0,
+    pendingSum: 0,
+    pendingSumI: 0,
+    pendingSumQ: 0,
 
-    // Fallback totals, used when the waveform turns out to have no packet
-    // structure at all -- a continuous single-carrier stream, for instance.
+    // Fallback totals over every sample above the quiet level, used when no
+    // packet is long enough to keep -- a file too short to segment.
     nzPeak: 0,
     nzSum: 0,
     nzCount: 0,
@@ -551,13 +586,13 @@ function newAccumulator() {
 
 function closePacket(acc) {
   if (acc.curCount >= MIN_PACKET_SAMPLES && acc.curSum > 0) {
-    if (acc.curPeak > acc.peak) acc.peak = acc.curPeak;
-    acc.sum += acc.curSum;
-    acc.count += acc.curCount;
-    acc.sumI += acc.curSumI;
-    acc.sumQ += acc.curSumQ;
-    acc.packetPaprSum += 10 * Math.log10(acc.curPeak / (acc.curSum / acc.curCount));
-    acc.packets += 1;
+    acc.packetList.push({
+      peak: acc.curPeak,
+      sum: acc.curSum,
+      count: acc.curCount,
+      sumI: acc.curSumI,
+      sumQ: acc.curSumQ,
+    });
   }
   acc.curPeak = 0;
   acc.curSum = 0;
@@ -578,17 +613,27 @@ function accumulate(acc, iq, count) {
     if (!finite) acc.nonFinite += 1;
     const power = finite ? i * i + q * q : 0;
 
-    if (power === 0) {
-      acc.pendingZeros += 1;
+    if (power <= acc.quietLevel) {
+      acc.pendingQuiet += 1;
+      acc.pendingSum += power;
+      acc.pendingSumI += i;
+      acc.pendingSumQ += q;
       continue;
     }
 
-    if (acc.pendingZeros >= IDLE_RUN_SAMPLES) {
-      closePacket(acc);           // that run of zeros was idle: packet boundary
+    if (acc.pendingQuiet >= IDLE_RUN_SAMPLES) {
+      closePacket(acc);           // that quiet run was idle: packet boundary
     } else {
-      acc.curCount += acc.pendingZeros;   // interior zeros stay inside the packet
+      // Interior quiet samples stay inside the packet.
+      acc.curCount += acc.pendingQuiet;
+      acc.curSum += acc.pendingSum;
+      acc.curSumI += acc.pendingSumI;
+      acc.curSumQ += acc.pendingSumQ;
     }
-    acc.pendingZeros = 0;
+    acc.pendingQuiet = 0;
+    acc.pendingSum = 0;
+    acc.pendingSumI = 0;
+    acc.pendingSumQ = 0;
 
     acc.curCount += 1;
     acc.curSum += power;
@@ -605,9 +650,35 @@ function accumulate(acc, iq, count) {
 }
 
 function finishAnalysis(acc, meta) {
-  closePacket(acc);   // the trailing zero pad is discarded with it
+  // A quiet tail shorter than IDLE_RUN_SAMPLES belongs to the last packet, as
+  // in signal_analysis.py; a longer one is the trailing pad and is discarded.
+  if (acc.pendingQuiet < IDLE_RUN_SAMPLES && acc.curCount > 0) {
+    acc.curCount += acc.pendingQuiet;
+    acc.curSum += acc.pendingSum;
+    acc.curSumI += acc.pendingSumI;
+    acc.curSumQ += acc.pendingSumQ;
+  }
+  closePacket(acc);
 
-  // With no packet long enough to keep, fall back to every non-zero sample.
+  // Drop candidates more than WEAK_PACKET_DB below the strongest, then total
+  // the packets that remain.
+  let strongest = 0;
+  for (const pk of acc.packetList) strongest = Math.max(strongest, pk.sum / pk.count);
+  const floor = strongest * Math.pow(10, -WEAK_PACKET_DB / 10);
+  Object.assign(acc, { peak: 0, sum: 0, count: 0, sumI: 0, sumQ: 0, packetPaprSum: 0, packets: 0 });
+  for (const pk of acc.packetList) {
+    if (pk.sum / pk.count < floor) continue;
+    if (pk.peak > acc.peak) acc.peak = pk.peak;
+    acc.sum += pk.sum;
+    acc.count += pk.count;
+    acc.sumI += pk.sumI;
+    acc.sumQ += pk.sumQ;
+    acc.packetPaprSum += 10 * Math.log10(pk.peak / (pk.sum / pk.count));
+    acc.packets += 1;
+  }
+
+  // With no packet long enough to keep, fall back to every sample above the
+  // quiet level.
   const usingPackets = acc.packets > 0;
   const peak = usingPackets ? acc.peak : acc.nzPeak;
   const sum = usingPackets ? acc.sum : acc.nzSum;
@@ -826,8 +897,8 @@ function collectCrossChecks(errors, warnings) {
   }
   if (a.packets === 0) {
     warnings.push(
-      "No packet structure was found, so PAPR covers every non-zero sample. That is " +
-      "expected for a continuous single-carrier waveform.");
+      "No stretch of signal long enough to count as a packet was found, so PAPR covers " +
+      "every sample above the quiet level. Check that the file is not mostly silence.");
   }
 
   const sampleRate = numberValue("sampleRateMHz");

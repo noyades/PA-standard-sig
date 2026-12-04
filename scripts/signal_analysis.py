@@ -27,11 +27,25 @@ within 0.02 dB. Code/WiFi/papr_burst_db.m has always excluded them; this is the
 Python side catching up.
 
 Idle is found rather than assumed, since the packet layout is not derivable
-from a bare I/Q file: a run of at least IDLE_RUN_SAMPLES consecutive exact
-zeros is idle, and everything else is signal. A run threshold rather than a
-per-sample test means one incidental zero sample inside a packet cannot split
-it, and a genuine OFDM waveform does not produce dozens of consecutive exact
-float zeros by chance.
+from a bare I/Q file: a run of at least IDLE_RUN_SAMPLES consecutive quiet
+samples is idle, and everything else is signal. A sample is quiet when its
+power is at least QUIET_DB below the file's peak power. A run threshold rather
+than a per-sample test means one incidental near-null inside a packet cannot
+split it.
+
+Quiet, rather than exactly zero, because the library's transmit shaping
+band-limits each file as one period of a periodic signal, idle and pad
+included. The gaps and pad then hold residue 80-139 dB below the burst instead
+of exact zeros, and a zero test found no idle at all in any shaped file: it
+averaged the pad into the mean and read 0.2-0.3 dB high. QUIET_DB was chosen by
+sweeping every multi-carrier file in the library (December 2026). At 60 dB a
+5G NR downlink burst holds a 34-sample quiet stretch that would be cut out as
+idle; at 70 dB the longest quiet run inside any 5G burst is 18 samples, every
+WiFi gap is found whole, and every 5G pad is found to within its raised-cosine
+fade-out; at 80-90 dB the pad residue starts to break the pads into fragments.
+PAPR moves by at most 0.007 dB anywhere between 60 and 80 dB. Exact zeros are
+quiet too, so unshaped files and zero-padded contributions are measured as
+before.
 
 One caveat is worth stating plainly. These figures cover the whole packet,
 preamble included, because field boundaries are not recoverable from a bare I/Q
@@ -54,7 +68,11 @@ import os
 
 import numpy as np
 
-# A run of at least this many consecutive zero-power samples is inter-packet
+# A sample whose power is at least this far below the file's peak power is
+# quiet. See the module docstring for how 70 dB was chosen.
+QUIET_DB = 70.0
+
+# A run of at least this many consecutive quiet samples is inter-packet
 # idle or trailing pad rather than signal. The generators write a 16 us gap,
 # which is 1273 samples even at the lowest rate the library ships, so this sits
 # far below any real gap and far above any plausible run inside a packet.
@@ -64,6 +82,16 @@ IDLE_RUN_SAMPLES = 32
 # generators leave a few samples of one at the end of some bursts; counting it
 # as a packet would drag the per-packet mean down by a whole dB.
 MIN_PACKET_SAMPLES = 256
+
+# A stretch of signal whose mean power is more than this far below the
+# strongest packet's is residue, not a packet, and is treated as idle. The
+# 5G NR uplink files made before the transmit shaping carry filter ringing in
+# their pad, 30-55 dB below the burst, and 300-370 samples of it rise above the
+# quiet level in one piece. Across the library every real packet sits within
+# 0.1 dB of its file's strongest packet and every such fragment 27-40 dB below
+# it (December 2026); 20 dB leaves room for a contributed file that steps its
+# power between packets.
+WEAK_PACKET_DB = 20.0
 
 # Bytes per complex sample, by format id. The ids are the ones
 # docs/contribution-schema.json offers for the sampleFormat field.
@@ -136,26 +164,38 @@ def power_of(iq):
     return power
 
 
+def quiet_mask(power):
+    """True where a sample's power is at least QUIET_DB below the file's peak.
+
+    An all-zero array is quiet everywhere.
+    """
+    if len(power) == 0:
+        return np.zeros(0, dtype=bool)
+    return power <= float(np.max(power)) * 10.0 ** (-QUIET_DB / 10.0)
+
+
 def find_packets(power):
     """Ranges of POWER that carry signal, as a list of (start, stop) pairs.
 
-    Idle is a run of at least IDLE_RUN_SAMPLES zeros; a signal run shorter than
-    MIN_PACKET_SAMPLES is discarded as a fragment. Everything else is a packet,
-    in file order.
+    Idle is a run of at least IDLE_RUN_SAMPLES quiet samples (see quiet_mask);
+    a signal run shorter than MIN_PACKET_SAMPLES is discarded as a fragment,
+    and so is one whose mean power is more than WEAK_PACKET_DB below the
+    strongest packet's. Everything else is a packet, in file order. Quiet runs
+    shorter than IDLE_RUN_SAMPLES stay inside the packet around them.
     """
     if len(power) == 0:
         return []
 
-    zero = power == 0
-    # Boundaries between zero and non-zero stretches.
-    changes = np.flatnonzero(np.diff(zero.view(np.int8) if zero.dtype == np.bool_ else zero))
-    bounds = np.concatenate(([0], changes + 1, [len(zero)]))
+    quiet = quiet_mask(power)
+    # Boundaries between quiet and signal stretches.
+    changes = np.flatnonzero(np.diff(quiet.view(np.int8)))
+    bounds = np.concatenate(([0], changes + 1, [len(quiet)]))
 
-    # Short zero runs stay inside whatever packet they fell in, so the mask is
-    # built from long zero runs alone.
+    # Short quiet runs stay inside whatever packet they fell in, so the mask is
+    # built from long quiet runs alone.
     idle = np.zeros(len(power), dtype=bool)
     for start, stop in zip(bounds[:-1], bounds[1:]):
-        if zero[start] and (stop - start) >= IDLE_RUN_SAMPLES:
+        if quiet[start] and (stop - start) >= IDLE_RUN_SAMPLES:
             idle[start:stop] = True
 
     packets = []
@@ -164,6 +204,11 @@ def find_packets(power):
     for start, stop in zip(active_bounds[:-1], active_bounds[1:]):
         if not idle[start] and (stop - start) >= MIN_PACKET_SAMPLES:
             packets.append((int(start), int(stop)))
+
+    if packets:
+        means = [float(np.mean(power[a:b])) for a, b in packets]
+        floor = max(means) * 10.0 ** (-WEAK_PACKET_DB / 10.0)
+        packets = [pk for pk, m in zip(packets, means) if m >= floor]
     return packets
 
 
@@ -181,9 +226,9 @@ def papr_statistics(iq):
     if packets:
         active = np.concatenate([power[a:b] for a, b in packets])
     else:
-        # No packet structure at all: a continuous single-carrier stream, or a
-        # file too short to segment. Measure it whole.
-        active = power[power > 0]
+        # No packet long enough to keep: a file too short to segment. Measure
+        # every sample above the quiet level.
+        active = power[~quiet_mask(power)]
 
     if len(active) < 2:
         raise SignalReadError("no signal samples: the file appears to be all zeros")
@@ -236,7 +281,7 @@ def describe(file_path, sample_format=None, byte_order="little"):
         for a, b in packets:
             mask[a:b] = True
     else:
-        mask = power > 0
+        mask = ~quiet_mask(power)
 
     active_power = power[mask]
     stats.update({
