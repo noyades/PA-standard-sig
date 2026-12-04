@@ -20,7 +20,13 @@ The quickest way to find a waveform is the signal browser. Filter the library, t
 - Inline previews of associated plots when present
 - Per-file PAPR statistics and demodulation notes (see [What the browser reports per file](#what-the-browser-reports-per-file))
 
-Site source: [docs/index.html](docs/index.html)
+The site also has short guides:
+
+- [Using the files](https://noyades.github.io/PA-standard-sig/guide.html): file format, sample rates, loading in MATLAB or Python, and playback on a signal generator
+- [How PAPR is measured](https://noyades.github.io/PA-standard-sig/papr.html): the definition behind the per-file figures
+- [Contributing](https://noyades.github.io/PA-standard-sig/contributing.html): offering a waveform and what happens after you submit
+
+Site source: [docs/](docs)
 
 ## Citation
 

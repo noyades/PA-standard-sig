@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How PAPR Is Measured | PA Standard Signal Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero hero-doc">
+      <p class="eyebrow">PA Standard Signal Library &middot; Method</p>
+      <h1>How PAPR Is Measured</h1>
+      <p class="hero-copy">
+        The definition behind the PAPR figures the Signal Browser reports for every file, and how they
+        relate to the PAPR targets the generators match.
+      </p>
+      <nav class="hero-actions" aria-label="Site">
+        <a class="action-link" href="./index.html">Signal Browser</a>
+        <a class="action-link" href="./guide.html">Using the Files</a>
+        <a class="action-link" href="./contributing.html">Contributing</a>
+        <a class="action-link" href="https://github.com/noyades/PA-standard-sig" target="_blank" rel="noreferrer">Repository</a>
+      </nav>
+    </header>
+
+    <main class="layout layout-doc">
+      <nav class="panel doc-toc" aria-label="On this page">
+        <p class="eyebrow">On this page</p>
+        <ol>
+          <li><a href="#figures">The two figures</a></li>
+          <li><a href="#idle">Finding the idle time</a></li>
+          <li><a href="#threshold">Why 70 dB</a></li>
+          <li><a href="#targets">File PAPR and target PAPR</a></li>
+          <li><a href="#samples">Sample and analog peaks</a></li>
+          <li><a href="#repeat">Repeating the measurement</a></li>
+        </ol>
+      </nav>
+
+      <article class="panel doc-body">
+        <section id="figures">
+          <h2>1. The two figures</h2>
+          <p>Two figures are measured directly from each published file:</p>
+          <ul>
+            <li>
+              <strong>PAPR</strong>: <code>10&middot;log10(peak power / mean power)</code> over the
+              samples that carry signal. The idle time between packets and the pad at the end of the file
+              are left out.
+            </li>
+            <li>
+              <strong>Mean packet PAPR</strong>: the same ratio computed inside each packet, then
+              averaged. It is shown only for a file that holds more than one packet. A long packet at a wide
+              bandwidth fills the memory by itself, and one measurement averaged with itself is not a
+              distribution.
+            </li>
+          </ul>
+          <p>
+            Leaving out the idle matters. A 4&nbsp;MB WiFi file holds a 16&nbsp;&micro;s gap after every
+            packet, and a 5G NR file ends with a pad that fills the memory size exactly (up to 43% of the
+            file at 400&nbsp;MHz). Averaging those quiet samples into the mean power lowers the denominator
+            and raises PAPR, by up to 2.4&nbsp;dB on the worst file in the library.
+          </p>
+        </section>
+
+        <section id="idle">
+          <h2>2. Finding the idle time</h2>
+          <p>
+            A bare I/Q file does not describe its own packet layout, so the idle is found from the samples
+            rather than assumed. The rules, applied in order:
+          </p>
+          <table>
+            <thead><tr><th>Rule</th><th>Value</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>A sample is <em>quiet</em> when its power is this far below the file's peak power</td>
+                <td>70&nbsp;dB</td>
+                <td>Separates signal from the residue in the gaps (see <a href="#threshold">Why 70 dB</a>)</td>
+              </tr>
+              <tr>
+                <td>A run of this many quiet samples is <em>idle</em></td>
+                <td>32 samples</td>
+                <td>One near-null inside a packet cannot split it; real gaps are hundreds of samples long</td>
+              </tr>
+              <tr>
+                <td>A stretch of signal shorter than this is a fragment, not a packet</td>
+                <td>256 samples</td>
+                <td>Drops the few samples some bursts leave at their end</td>
+              </tr>
+              <tr>
+                <td>A stretch whose mean power is this far below the strongest packet is residue</td>
+                <td>20&nbsp;dB</td>
+                <td>Drops filter ringing in a pad; real packets sit within 0.1&nbsp;dB of the strongest</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            Everything that survives is a packet. PAPR is taken over all packet samples together; mean
+            packet PAPR is taken over each packet and averaged. If no stretch is long enough to count as a
+            packet, as in a very short file, PAPR covers every sample above the quiet level.
+          </p>
+        </section>
+
+        <section id="threshold">
+          <h2>3. Why 70 dB</h2>
+          <p>
+            Every multi-carrier file is band-limited as one period of a periodic signal, idle and pad
+            included. This leaves the gaps and pad holding a residue 80&ndash;139&nbsp;dB below the burst
+            instead of exact zeros, so a test for exact zeros finds no idle at all in a shaped file.
+          </p>
+          <p>The threshold was set by sweeping all 1,894 multi-carrier files in the library:</p>
+          <ul>
+            <li>At 60&nbsp;dB, one 5G NR burst holds a 34-sample quiet stretch that would be cut out as idle.</li>
+            <li>
+              At 70&nbsp;dB, the longest quiet run inside any burst is 18 samples, every WiFi gap is found
+              whole, and every 5G pad is found to within its raised-cosine fade-out.
+            </li>
+            <li>At 80&ndash;90&nbsp;dB, the pad residue starts to break the pads into fragments.</li>
+          </ul>
+          <p>
+            PAPR moves by at most 0.007&nbsp;dB anywhere between 60 and 80&nbsp;dB, so the result does not
+            hinge on the exact choice. Exact zeros are also quiet, so unshaped files and zero-padded
+            contributions are measured the same way.
+          </p>
+        </section>
+
+        <section id="targets">
+          <h2>4. File PAPR and target PAPR</h2>
+          <p>
+            The WiFi and 5G NR generators match each file to a target PAPR measured over the
+            <em>data field</em> alone, across many random payloads
+            (<a href="https://github.com/noyades/PA-standard-sig/blob/main/Code/WiFi/papr_targets.csv">papr_targets.csv</a>).
+            The browser's figure covers the <em>whole packet</em>, preamble included, because field
+            boundaries cannot be recovered from a bare I/Q file.
+          </p>
+          <p>
+            The two usually agree closely, because the data field carries the peak; for example,
+            <code>wifi4_mcs=7_bw=20_osf=2_8MB.bin</code> reads 11.29&nbsp;dB against its 11.28&nbsp;dB
+            target. Where they
+            differ, the preamble is the cause: every WiFi 7 file peaks 24&ndash;37&nbsp;&micro;s in,
+            inside the EHT preamble, and reads 1&ndash;3&nbsp;dB above its data-field target. That is the
+            waveform, not a measurement artifact. A PA driven with the file sees that peak.
+          </p>
+          <div class="doc-callout">
+            Quote the whole-packet figure when describing the file you measured with, and the data-field
+            target when comparing against the statistics in the article.
+          </div>
+        </section>
+
+        <section id="samples">
+          <h2>5. Sample and analog peaks</h2>
+          <p>
+            PAPR matching is done at 4x oversampling, before the file is resampled to its 2x export rate.
+            The matched value is therefore close to the analog PAPR of the played waveform. The file's own
+            samples can read a few tenths of a dB lower, because at 2x they miss some peaks that fall
+            between samples. The generator's interpolation restores those peaks, so the PA sees them.
+          </p>
+        </section>
+
+        <section id="repeat">
+          <h2>6. Repeating the measurement</h2>
+          <p>
+            The definition lives in one place,
+            <a href="https://github.com/noyades/PA-standard-sig/blob/main/scripts/signal_analysis.py">scripts/signal_analysis.py</a>,
+            which builds the browser's catalog and checks contributed files. The contribution page runs the
+            same rules in your browser
+            (<a href="https://github.com/noyades/PA-standard-sig/blob/main/docs/contribute.js">docs/contribute.js</a>),
+            and the two give identical results on library files and edge cases.
+          </p>
+<pre><code>import sys
+sys.path.insert(0, "scripts")
+from signal_analysis import describe
+
+stats = describe("wifi4_mcs=7_bw=20_osf=2_8MB.bin")
+print(stats["paprDb"], stats["meanPacketPaprDb"], stats["packets"])</code></pre>
+        </section>
+      </article>
+    </main>
+  </div>
+</body>
+</html>
