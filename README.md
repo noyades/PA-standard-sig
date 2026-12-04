@@ -2,13 +2,29 @@
 
 [![Paper DOI](https://img.shields.io/badge/IEEE%20SSC%20Magazine-10.1109%2FMSSC.2026.3724620-blue)](https://doi.org/10.1109/MSSC.2026.3724620)
 [![Preprint DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22048739.svg)](https://doi.org/10.5281/zenodo.22048739)
+[![Dataset DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24826973.svg)](https://doi.org/10.5281/zenodo.24826973)
+[![Signal Browser](https://img.shields.io/badge/Signal%20Browser-open-brightgreen)](https://noyades.github.io/PA-standard-sig/)
 
 
 A community-oriented library of standard RF test signals for vector signal generators, intended to support more consistent and meaningful power amplifier (PA) comparisons.
 
+## Interactive Signal Browser
+
+**[Open the Signal Browser → noyades.github.io/PA-standard-sig](https://noyades.github.io/PA-standard-sig/)**
+
+The quickest way to find a waveform is the signal browser. Filter the library, then download the file you need along with the sample rate it must be played at. You do not need to clone the repository, which is about 13 GB.
+
+- Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
+- Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
+- Direct links to downloadable signal files, with the sample rate each file must be played at
+- Inline previews of associated plots when present
+- Per-file PAPR statistics and demodulation notes (see [What the browser reports per file](#what-the-browser-reports-per-file))
+
+Site source: [docs/index.html](docs/index.html)
+
 ## Citation
 
-This library accompanies the following article. If you use the waveforms, please cite it:
+This library accompanies the following article. If you use the waveforms, please cite it, along with the dataset DOI below:
 
 > J. S. Walling, G. Venturini, B. Jamadi, J. Lee, and P. Reynaert, "Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking," *IEEE Solid-State Circuits Magazine*, vol. 18, no. 4, pp. 69–78, 2026, doi: [10.1109/MSSC.2026.3724620](https://doi.org/10.1109/MSSC.2026.3724620).
 
@@ -25,7 +41,23 @@ This library accompanies the following article. If you use the waveforms, please
 }
 ```
 
-A preprint is archived at [doi:10.5281/zenodo.22048739](https://doi.org/10.5281/zenodo.22048739). Machine-readable citation metadata is in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
+A preprint is archived at [doi:10.5281/zenodo.22048739](https://doi.org/10.5281/zenodo.22048739).
+
+The signal repository itself is archived on Zenodo at [doi:10.5281/zenodo.24826973](https://doi.org/10.5281/zenodo.24826973). If you use the waveforms, please cite the dataset as well as the article:
+
+> J. S. Walling, G. Venturini, B. Jamadi, J. Lee, P. Reynaert, T. S. Cousik, and R. Rangaraj, "PA Standard Signal Library," Zenodo, 2026, doi: [10.5281/zenodo.24826973](https://doi.org/10.5281/zenodo.24826973).
+
+```bibtex
+@misc{walling2026pasignals,
+  author    = {Walling, Jeffrey S. and Venturini, Giacomo and Jamadi, Behdad and Lee, Jungmin and Reynaert, Patrick and Cousik, Tarun Suman and Rangaraj, Rohit},
+  title     = {{PA} Standard Signal Library},
+  publisher = {Zenodo},
+  year      = {2026},
+  doi       = {10.5281/zenodo.24826973}
+}
+```
+
+Machine-readable citation metadata is in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
 
 ## Purpose
 
@@ -163,9 +195,13 @@ Two figures are measured directly from each published file by
 
 - **PAPR** -- `10*log10(peak power / mean power)` over the samples that carry
   signal. Inter-packet idle and the trailing pad are excluded; they are found
-  as runs of consecutive zeros rather than assumed, since a bare I/Q file does
-  not describe its own packet layout. Averaging those zeros in would drag the
-  denominator down and inflate the figure by a few tenths of a dB.
+  rather than assumed, since a bare I/Q file does not describe its own packet
+  layout. A run of at least 32 samples whose power is 70 dB or more below the
+  file's peak is idle. The threshold is set below the peak rather than at
+  zero because the transmit shaping band-limits the whole file, which leaves
+  the gaps and pad with a residue far below the signal instead of exact zeros.
+  Averaging the idle in would drag the denominator down and inflate the figure
+  by a few tenths of a dB.
 - **Mean packet PAPR** -- the same ratio computed inside each packet and
   averaged. It is only shown for a file that holds more than one packet; a
   long packet at a wide bandwidth fills the memory on its own, and averaging a
@@ -278,20 +314,6 @@ Run `ver` in MATLAB to list the toolboxes installed on your machine.
 - [Signals](Signals): Signal files organized by modulation and use case.
 - [Figures](Figures): Plots and summary visualizations, including roll-off and WiFi/cellular breakdowns.
 - [LICENSE](LICENSE): Repository license.
-
-## Interactive Signal Browser
-
-This repository now includes a static signal browser that lets users filter available waveform assets and jump directly to signal files and related plots.
-
-- Published site: https://noyades.github.io/PA-standard-sig/
-- Site source: [docs/index.html](docs/index.html)
-
-The browser currently supports:
-
-- Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
-- Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
-- Direct links to downloadable signal files, with the sample rate each file must be played at
-- Inline previews of associated plots when present
 
 ## Current Coverage
 
