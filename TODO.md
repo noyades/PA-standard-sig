@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30).
 
 ## Summary
 
@@ -17,7 +17,7 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (UI fixed; CI check open) |
 | 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
-| 10 | Speculative OTFS signals | Speculative waveforms | 5G target table complete |
+| 10 | Speculative OTFS signals | Speculative waveforms | — (5G targets complete; prototype done, pilot axis open) |
 | 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding) |
 
 ---
@@ -218,18 +218,32 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 
 **Goal.** Generate and characterize Orthogonal Time Frequency Space (OTFS) waveforms on a small, explicit parameter grid, with PAPR targets and generator-ready files in the same form as the 5G set.
 
-**Why.** OTFS spreads each delay-Doppler symbol across the whole time-frequency frame. With a rectangular pulse, each time-domain sample is a combination of roughly N Doppler-axis symbols rather than all M subcarriers, so the PAPR bound scales with N (typically 8–64) instead of with the subcarrier count. That should place OTFS between CP-OFDM and DFT-s-OFDM, and where exactly is something this library can measure.
+**Why.** OTFS spreads each delay-Doppler symbol across the whole time-frequency frame. With a rectangular pulse, each time-domain sample is a combination of roughly N Doppler-axis symbols rather than all M subcarriers, so the PAPR bound scales with N instead of with the subcarrier count. The textbook expectation is that this places OTFS between CP-OFDM and DFT-s-OFDM. The prototype below says it does not once the signal is sampled and filtered like the 5G files, which is itself a result worth publishing.
+
+**Prototype (2026-11-29).** [Code/OTFS/proto_otfs_papr.m](Code/OTFS/proto_otfs_papr.m), one channel (20 MHz / 15 kHz, M = 1272), 60 bursts of 8 ms, burst PAPR at the 4× generation rate after the 5G TX mask. Uncoded random QAM, no DM-RS, one on-grid pilot. Its own CP-OFDM and DFT-s-OFDM reproduce [papr_5g_targets.csv](Code/5G/papr_5g_targets.csv) (CP-OFDM QPSK 11.26 vs 11.26 dB; DFT-s-OFDM QPSK 7.73 vs 7.73 dB), so the OTFS numbers are on the library's scale. Results in [Code/OTFS/proto_results/](Code/OTFS/proto_results/).
+
+- Without a pilot, OTFS sits 0.1–0.8 dB below CP-OFDM, nowhere near DFT-s-OFDM: QPSK 10.5 / 10.9 / 11.0–11.1 dB at N = 8 / 16 / 32, against CP-OFDM 11.26 dB and DFT-s-OFDM 7.73 dB. The gap closes as N grows, consistent with Surabhi, Augustine and Chockalingam, "Peak-to-Average Power Ratio of OTFS Modulation", IEEE Commun. Lett., 2019 (about 2 dB at N = 4, 0.3 dB at N = 32).
+- The N bound holds only when every FFT bin carries a subcarrier (N = 8 QPSK gives exactly 9.03 dB = 10·log10 8). NR's guard band, oversampling and the TX filter add about 1.4 dB and remove most of the advantage.
+- N = 4 (rerun 2026-12-02, one prefix per frame) is the best case and still closer to CP-OFDM than to DFT-s-OFDM: 9.96 / 10.32 / 10.39 dB for QPSK / 16QAM / 64QAM, against CP-OFDM 11.26 / 11.32 / 11.36 and DFT-s-OFDM 7.73 / 8.71 / 8.99 dB. Critically sampled it hits the bound exactly (QPSK 6.02 dB = 10·log10 4, as Surabhi et al. report). The rerun reproduced every N = 8–32 and baseline value within 0.15 dB; the first run is kept in [proto_results/run_2026-11-29_symframe_N8-32/](Code/OTFS/proto_results/run_2026-11-29_symframe_N8-32/).
+- One prefix per frame and one per symbol differ by ≤ 0.1 dB, inside the trial spread.
+- The embedded pilot dominates. At energy-neutral power (the pilot carries the guard region's energy) it adds +10.8 / +8.2 / +5.8 dB at N = 8 / 16 / 32 (+11.6 dB at N = 4), and still +1.9 to +5.8 dB at 6 dB below that. The peak is deterministic (std 0.03–0.1 dB, the same at every sampling rate), the same pinning `warn_if_preamble_pinned` flags in WiFi. This contradicts the claim in Raviteja, Phan and Hong, IEEE TVT 2019, that pilot power does not affect peak transmit power; that paper does not measure it.
+
+**Decisions (2026-11-30).**
+
+- Generation: ISFFT (FFT along delay, IFFT along Doppler) onto the NR OFDM modulator, rectangular pulse, **one cyclic prefix per frame** (the length of the N NR CPs it replaces, so airtime matches the 5G files). With the FFT size equal to M this is the inverse-Zak / DD-domain form. One prefix per symbol is dropped: the prototype showed no PAPR difference.
+- Sweep: **N ∈ {4, 8, 16, 32}**; QPSK / 16QAM / 64QAM; pilot off or embedded at 2–3 power levels. N = 4 is added because the separation from CP-OFDM is largest at small N and N = 8 was the only setting that differed meaningfully.
 
 **Notes.**
 
-- Generation is an ISFFT (2-D FFT) onto an OFDM modulator, or an inverse Zak transform for the DD-domain form. Pick one and state it; the two differ in pulse and prefix structure, which matters for PAPR.
-- Pilot design likely dominates: the common embedded-pilot scheme puts a single high-power DD-domain impulse inside a zero guard region, which is a deterministic peak. Measure with and without it, and in both `data` and `full` modes, as the 5G scripts do.
-- Proposed sweep: N ∈ {8, 16, 32}; QPSK / 16QAM / 64QAM; pilot off or embedded at 2–3 power levels; one cyclic prefix per frame vs one per symbol.
+- Measure with and without the pilot, and in both `data` and `full` modes, as the 5G scripts do. Because the pilot peak is deterministic, `full` mode will be pinned to it; decide whether the pilot belongs in `full` or is its own axis.
+- With one prefix per frame, `papr_cp_shape` has almost no free samples (it relies on the first half of every symbol's CP), so the free mask needs its own design and the asymmetry against 5G needs stating.
+- No standard receiver exists, so validation is our own inverse transform plus DD-domain EVM and pilot location, which is weaker than the 5G/WiFi validation; the README should say so.
 
 **Open questions.**
 
 - Pulse shape: rectangular only, or also a smoother window? Each added pulse multiplies the grid.
-- Is there a published reference parameter set (e.g. from a 6G study item or a widely cited paper) to anchor at least one configuration to?
+- Pilot axis: which power levels and guard sizes? The prototype used a guard of (2·l_max+1) × (4·k_max+1) bins with l_max = the NR CP in delay bins and k_max = 1; Raviteja et al. specify pilot power as pilot SNR (30–60 dB), which is not the same quantity as our pilot-to-data ratio.
+- Reference anchor: no 3GPP numerology exists (RAN1 #124–#126 chair notes do not mention OTFS; the waveform list there includes AFDM but not OTFS). Citable candidates are Raviteja et al. (M = 512, N = 128, Δf = 15 kHz, fc = 4 GHz; low-latency case M = 128, N = 16) and the NR-aligned preprint "Zak-OTFS over CP-OFDM" (arXiv:2508.03906, M = 48 at 15/30 kHz, not peer reviewed). Values were read from arXiv / author preprints; check them against the published IEEE versions before citing.
 
 **Done when.** A target table and a set of exported files exist for the agreed grid, each labeled non-standard, with PDF/CCDF figures directly comparable to the 5G results.
 
