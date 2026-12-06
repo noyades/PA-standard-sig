@@ -1,6 +1,9 @@
 Modulation Order,4096
 RRC Roll-off Factor,0.250000
-RRC Filter Length (symbols),24
+Pulse Shaping,exact RRC in the frequency domain (seamless loop)
 Oversampling Factor,4
-PAPR_dB,7.9669
-rngSeed,4011555109
+PAPR_dB,7.9325
+Target_PAPR_dB,7.9371
+rngSeed,1949794855
+rngColumn,7289
+Generator,Code/SC/pa_sc_loop.m

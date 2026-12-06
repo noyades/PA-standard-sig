@@ -1,15 +1,15 @@
 --- Sweep Summary 256QAM alpha 0.05 ---
 Symbol Count: 100_symbols
-Date and Time: 2026-06-30 21:44:05
-Filter Length (symbols): 42
-Target SNR for filter sizing: 50 dB
+Date and Time: 2026-12-05 21:33:32
+Pulse shaping: exact root-raised-cosine, frequency domain; each file is one period of a seamless loop
 Number of Data Symbols: 100
-Number of Zero Padding Symbols (before and after data): 168
-Reference Avg. PAPR: 6.06 dB
-Reference Max. PAPR: 9.1586 dB
+Reference Avg. PAPR: 6.09 dB (mean of random 100-symbol loops)
+Reference Max. PAPR: 9.1869 dB (mean of random 1M-symbol loops)
 -----------------------------------------------
-Found PAPR_average: 6.07 dB
-EVM_RMS: 0.2797 % (-51.07 dB)
+Found PAPR_average: 6.09 dB
+EVM_RMS (matched filter): -158.6 dB
 -----------------------------------------------
-Found PAPR_max: 9.12 dB
-EVM_RMS: 0.2729 % (-51.28 dB)
+Found PAPR_max: 9.21 dB
+EVM_RMS (matched filter): -157.1 dB
+-----------------------------------------------
+Generator: Code/SC/pa_sc_loop.m
