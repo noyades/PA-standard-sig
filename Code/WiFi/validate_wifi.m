@@ -7,6 +7,9 @@ function T = validate_wifi(varargin)
 %
 %   T = VALIDATE_WIFI('All', true) validates every file instead.
 %   T = VALIDATE_WIFI('Files', {...}) validates the named .bin files.
+%   T = VALIDATE_WIFI(..., 'Sidecars', true) also writes a .json next to each
+%   file that passes, with its packet layout and data-field PAPR, in the
+%   form the 5G NR generators write theirs (see WRITE_SIDECAR below).
 %
 %   Run from anywhere:
 %     matlab -batch "addpath('Code/WiFi'); validate_wifi"
@@ -17,6 +20,7 @@ p = inputParser;
 p.addParameter('All', false);
 p.addParameter('Files', {});
 p.addParameter('Out', '');
+p.addParameter('Sidecars', false);
 p.parse(varargin{:});
 opt = p.Results;
 
@@ -50,6 +54,9 @@ for i = 1:numel(pick)
             'failures', ['error: ' err.identifier ' ' err.message]);
     end
     rows{i} = r;
+    if r.pass && opt.Sidecars
+        write_sidecar(paths{k}, r);
+    end
     if r.pass
         verdict = 'PASS';
     else
@@ -80,6 +87,41 @@ fprintf('\n%d of %d passed. Report: %s\n', nPass, height(T), outPath);
 if nPass < height(T)
     disp(T(~T.pass, {'file', 'failures'}));
 end
+end
+
+function write_sidecar(binPath, r)
+%WRITE_SIDECAR Metadata .json next to a validated WiFi .bin.
+%   Everything in it was measured from the file or recovered from its signal
+%   fields by VALIDATE_WIFI_FILE. paprDb is the data-field PAPR at the 4x
+%   generation rate, the quantity matched to targetMeanDb, under the same
+%   key and definition as the 5G NR sidecars. The full-file PAPR a PA sees
+%   is higher where the preamble sets the peak (EHT) and is reported by the
+%   signal browser (build_manifest.py), not here.
+tok = regexp(binPath, 'wifi\d_mcs=\d+_bw=\d+_osf=([\d.]+)_\d+MB\.bin$', 'tokens', 'once');
+osf = str2double(tok{1});
+names = struct('wifi4', 'WiFi 4 (802.11n)', 'wifi5', 'WiFi 5 (802.11ac)', ...
+    'wifi6', 'WiFi 6 (802.11ax)', 'wifi7', 'WiFi 7 (802.11be)');
+s = struct( ...
+    'standard', names.(r.standard), ...
+    'format', r.detectedFormat, ...
+    'mcs', r.mcs, ...
+    'bandwidthMHz', r.bw, ...
+    'oversampling', osf, ...
+    'sampleRateHz', r.bw * 1e6 * osf, ...
+    'generationOversampling', 4, ...
+    'numPackets', r.numPackets, ...
+    'dataSymbols', r.dataSymbols, ...
+    'packetUs', r.packetUs, ...
+    'idleUs', 16, ...
+    'measureMode', 'data', ...
+    'paprDb', r.dataPaprDb, ...
+    'targetMeanDb', r.targetMeanDb, ...
+    'targetStdDb', r.targetStdDb, ...
+    'sampleFormat', 'float32 interleaved I,Q, peak 1.0', ...
+    'source', 'validate_wifi_file');
+fid = fopen(regexprep(binPath, '\.bin$', '.json'), 'w');
+fwrite(fid, jsonencode(s, 'PrettyPrint', true));
+fclose(fid);
 end
 
 function pick = stratified_sample(names)

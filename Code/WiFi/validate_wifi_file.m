@@ -11,7 +11,9 @@ function r = validate_wifi_file(binPath)
 %   3. Layout. Packets found by their energy; they must sit on the stride
 %      the generator uses (packet + 16 us idle) from sample 0. Once the
 %      payload length is known, the file's peak must not lie in the samples
-%      the shaping may change (reported as freePeakOverDb, at most 0.1 dB).
+%      the shaping may change (reported as freePeakOverDb, at most 0.1 dB),
+%      and the data-field PAPR at 4x (dataPaprDb, the quantity the generator
+%      matched) must be within 0.06 dB of the papr_targets.csv mean.
 %   4. Blind receiver, standard toolbox functions only, on the first and the
 %      last packet: packet detection and symbol timing, L-SIG parity,
 %      wlanFormatDetect (must report the format the file name claims), and
@@ -195,6 +197,30 @@ if r.layoutOK
     r.freePeakOverDb = 20*log10(max(abs(x(freeX))) / max(abs(x(~freeX))));
 else
     r.freePeakOverDb = NaN;
+end
+
+%% 5c. Data-field PAPR, the quantity the generator matched
+% The generator matched the data-field PAPR (peak and mean over the data
+% field of every packet, PAPR_BURST_DB) at 4x to the mean in
+% papr_targets.csv, within 0.05 dB. The file is band-limited and periodic,
+% so resampling it back to 4x reproduces the matched waveform exactly and
+% the figure must come back within that tolerance. The full-file PAPR, peak
+% over the mean of everything a PA sees, is measured by build_manifest.py.
+if r.layoutOK
+    x4 = papr_loop_resample(x, round(nNative * 4));
+    r.dataPaprDb = papr_burst_db(x4, papr_field_meta(cfg, 4, idleUs), r.numPackets, true);
+    clear x4
+    [r.targetMeanDb, r.targetStdDb] = papr_target(std, mcs, bw, 'data');
+    r.dataPaprOverTargetDb = r.dataPaprDb - r.targetMeanDb;
+else
+    r.dataPaprDb = NaN;
+    r.targetMeanDb = NaN;
+    r.targetStdDb = NaN;
+    r.dataPaprOverTargetDb = NaN;
+end
+% 0.05 dB is the generator's tolerance; 0.01 dB more covers the resampling.
+if ~(abs(r.dataPaprOverTargetDb) <= 0.06)
+    failures{end+1} = 'papr-target';
 end
 clear x freeX
 if r.freePeakOverDb > 0.1

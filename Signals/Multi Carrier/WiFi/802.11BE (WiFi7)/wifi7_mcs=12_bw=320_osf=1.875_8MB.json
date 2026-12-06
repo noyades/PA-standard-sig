@@ -1,0 +1,19 @@
+{
+  "standard": "WiFi 7 (802.11be)",
+  "format": "EHT-MU",
+  "mcs": 12,
+  "bandwidthMHz": 320,
+  "oversampling": 1.875,
+  "sampleRateHz": 6.0E+8,
+  "generationOversampling": 4,
+  "numPackets": 1,
+  "dataSymbols": 104,
+  "packetUs": 1724,
+  "idleUs": 16,
+  "measureMode": "data",
+  "paprDb": 12.226397917323851,
+  "targetMeanDb": 12.237020028145,
+  "targetStdDb": 0.333322887959513,
+  "sampleFormat": "float32 interleaved I,Q, peak 1.0",
+  "source": "validate_wifi_file"
+}

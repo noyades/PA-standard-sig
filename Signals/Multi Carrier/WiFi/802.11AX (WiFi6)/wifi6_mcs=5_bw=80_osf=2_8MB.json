@@ -1,0 +1,19 @@
+{
+  "standard": "WiFi 6 (802.11ax)",
+  "format": "HE-SU",
+  "mcs": 5,
+  "bandwidthMHz": 80,
+  "oversampling": 2,
+  "sampleRateHz": 1.6E+8,
+  "generationOversampling": 4,
+  "numPackets": 1,
+  "dataSymbols": 300,
+  "packetUs": 4852,
+  "idleUs": 16,
+  "measureMode": "data",
+  "paprDb": 11.842745106664385,
+  "targetMeanDb": 11.8840772327076,
+  "targetStdDb": 0.360741873556668,
+  "sampleFormat": "float32 interleaved I,Q, peak 1.0",
+  "source": "validate_wifi_file"
+}
