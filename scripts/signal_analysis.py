@@ -62,6 +62,12 @@ figure from Code/WiFi/papr_targets.csv.
 
 docs/contribute.js implements the same rules in JavaScript so the browser
 preview matches what lands here.
+
+The signal browser leads with interpolated_papr, the same ratio on the
+waveform a generator reconstructs (December 2026): the PAPR the PA sees.
+papr_statistics on the stored samples is kept as the catalog's paprSampled,
+the figure contribute.js reproduces. The data-field PAPR each WiFi and 5G NR
+file was matched on comes from its .json sidecar, not from here.
 """
 
 import os
@@ -102,6 +108,17 @@ SAMPLE_FORMATS = {
 }
 
 TEXT_SUFFIXES = (".csv", ".txt")
+
+# Stored samples at each end of a file treated as the loop wrap by
+# interpolated_papr. 64 samples is 16 symbols of a 4x single-carrier file,
+# longer than its RRC filter's ringing.
+WRAP_GUARD = 64
+
+# Fraction of a file's spectral power above 0.45 of its sample rate below
+# which interpolated_papr treats it as a seamless band-limited loop. Library
+# files sit about 160 dB down there; the single-carrier files cut from a
+# filtered stream before December 2026 sat 36-59 dB down.
+SEAMLESS_NYQUIST_FRACTION = 1e-9
 
 
 class SignalReadError(Exception):
@@ -258,6 +275,107 @@ def papr_statistics(iq):
         "idleSamples": int(len(power) - len(active)),
         "sampleCount": int(len(power)),
     }
+
+
+def interpolated_papr(iq, factor=4):
+    """Whole-file PAPR of the continuous waveform a signal generator plays.
+
+    A generator's DAC and reconstruction filter play the band-limited waveform
+    the samples describe, including peaks that fall between samples. At the
+    library's 2x export rate the stored samples miss some of them and read
+    0.0-0.3 dB low. This interpolates the file by FACTOR (exact DFT
+    interpolation, so 2x files are measured at 8x) and takes peak over mean
+    across the same packet samples papr_statistics uses: the PAPR the PA sees.
+
+    The DFT treats the file as one period of a periodic signal, which is how a
+    generator plays it: looped. The WiFi and 5G NR generators build every file
+    as a seamless loop. A file whose end does not join its start (the
+    single-carrier files, December 2026) rings at the wrap on the generator
+    too, so the transient is part of what the PA sees and is included here.
+    wrapExcessDb in the result is how far that ringing lifts the PAPR above
+    both the stored samples and the interpolated waveform away from the wrap
+    (the first and last WRAP_GUARD stored samples).
+
+    Returns a dict with paprDb and wrapExcessDb.
+    """
+    i_samples = np.asarray(iq[0::2], dtype=np.float64)
+    q_samples = np.asarray(iq[1::2], dtype=np.float64)
+    n = min(len(i_samples), len(q_samples))
+    x = i_samples[:n] + 1j * q_samples[:n]
+    power = power_of(iq)[:n]
+
+    packets = find_packets(power)
+    mask = np.zeros(n, dtype=bool)
+    if packets:
+        for a, b in packets:
+            mask[a:b] = True
+    else:
+        mask = ~quiet_mask(power)
+    if mask.sum() < 2:
+        raise SignalReadError("no signal samples: the file appears to be all zeros")
+
+    spectrum = np.fft.fft(x)
+    # A seamless band-limited loop has essentially nothing near Nyquist: every
+    # library file occupies at most two thirds of its sample rate. A jump at
+    # the wrap spreads energy across the whole band. Without such energy a
+    # peak near the file's ends is genuine, not wrap ringing.
+    spectral_power = np.abs(spectrum) ** 2
+    near_nyquist = np.abs(np.fft.fftfreq(n)) > 0.45
+    seamless = (spectral_power[near_nyquist].sum()
+                <= SEAMLESS_NYQUIST_FRACTION * spectral_power.sum())
+    del spectral_power
+    half = n // 2
+    padded = np.zeros(n * factor, dtype=complex)
+    padded[:half] = spectrum[:half]
+    padded[-(n - half):] = spectrum[half:]
+    del spectrum
+    y_power = np.abs(np.fft.ifft(padded)) ** 2
+    del padded
+    full_mask = np.repeat(mask, factor)
+    active = y_power[full_mask]
+    mean_power = float(np.mean(active))
+    papr_db = 10 * np.log10(float(np.max(active)) / mean_power)
+
+    inner_mask = full_mask.copy()
+    guard = min(WRAP_GUARD * factor, len(inner_mask) // 4)
+    inner_mask[:guard] = False
+    inner_mask[len(inner_mask) - guard:] = False
+    inner_db = (10 * np.log10(float(np.max(y_power[inner_mask])) / mean_power)
+                if inner_mask.any() else papr_db)
+    # A peak near an end of the file is not a wrap effect if a stored sample
+    # already reaches it: only what the loop's ringing adds above the stored
+    # samples is.
+    stored_db = 10 * np.log10(float(np.max(power[mask])) / float(np.mean(power[mask])))
+    inner_db = max(inner_db, stored_db)
+    if seamless:
+        inner_db = papr_db
+    return {
+        "paprDb": round(float(papr_db), 2),
+        "wrapExcessDb": round(float(max(0.0, papr_db - inner_db)), 2),
+    }
+
+
+def catalog_papr(file_path):
+    """PAPR figures the signal browser reports for a library file.
+
+    Returns a dict: paprDb and wrapExcessDb (interpolated_papr, what the PA
+    sees), sampledPaprDb and meanPacketPaprDb (papr_statistics, on the stored
+    samples). Values are None when the file cannot be read, so a manifest
+    build never stops on one bad file.
+    """
+    try:
+        iq = read_iq(file_path)
+        stats = papr_statistics(iq)
+        result = interpolated_papr(iq)
+        result.update({
+            "sampledPaprDb": stats["paprDb"],
+            "meanPacketPaprDb": stats["meanPacketPaprDb"],
+        })
+        return result
+    except Exception as exc:  # noqa: BLE001 - one bad file must not stop a build
+        print(f"Error calculating PAPR for {file_path}: {exc}")
+        return {"paprDb": None, "wrapExcessDb": None, "sampledPaprDb": None,
+                "meanPacketPaprDb": None}
 
 
 def describe(file_path, sample_format=None, byte_order="little"):

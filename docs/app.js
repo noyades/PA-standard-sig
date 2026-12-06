@@ -324,11 +324,19 @@ function processManifest(manifestItems) {
       paprVariant: item.paprVariant,
       filterType: item.filterType || "RRC",
       oversampling: item.oversampling || "4x",
-      // `papr` is the waveform's peak-to-average ratio with idle and pad
-      // excluded; `meanPacketPapr` averages the per-packet values and is only
-      // present when the file holds more than one packet. The older maxPapr /
-      // meanPapr keys are read as a fallback so a stale manifest still renders.
+      // `papr` is what the PA sees: peak over mean of the whole file as a
+      // generator plays it (interpolated, idle and pad excluded; see
+      // papr.html). `dataPapr` is the data-field PAPR the file was matched
+      // on and `dataPaprTarget` the mean it was matched to, where a sidecar
+      // records them. `paprSampled` is the ratio on the stored samples, which
+      // is what contribute.js measures in the browser. `meanPacketPapr`
+      // averages the per-packet values and is only present when the file
+      // holds more than one packet. The older maxPapr / meanPapr keys are read
+      // as a fallback so a stale manifest still renders.
       papr: item.papr || item.maxPapr || item.max_papr || "N/A",
+      paprSampled: item.paprSampled || "N/A",
+      dataPapr: item.dataPapr || "N/A",
+      dataPaprTarget: item.dataPaprTarget || "N/A",
       meanPacketPapr: item.meanPacketPapr || item.meanPapr || item.mean_papr || "N/A",
       isAlias: Boolean(item.isAlias),
       aliasNote: item.aliasNote || "",
@@ -564,7 +572,12 @@ function renderSummary(entry) {
 
   // 3. Measured PAPR. Only shown when it was actually computed from the file.
   if (entry.papr && entry.papr !== "N/A") {
-    chips.push(`<span class="chip chip-metric">PAPR: ${escapeHtml(entry.papr)}</span>`);
+    chips.push(`<span class="chip chip-metric" title="Peak over mean of the whole file as a generator plays it: what the PA sees">PAPR: ${escapeHtml(entry.papr)}</span>`);
+  }
+  if (entry.dataPapr && entry.dataPapr !== "N/A") {
+    const target = entry.dataPaprTarget && entry.dataPaprTarget !== "N/A"
+      ? ` (target ${escapeHtml(entry.dataPaprTarget)})` : "";
+    chips.push(`<span class="chip chip-metric" title="Peak over mean of the data field alone, at 4x: the value the file was matched to its configuration's mean on">Data-field PAPR: ${escapeHtml(entry.dataPapr)}${target}</span>`);
   }
   if (entry.meanPacketPapr && entry.meanPacketPapr !== "N/A") {
     chips.push(`<span class="chip chip-metric">Mean packet PAPR: ${escapeHtml(entry.meanPacketPapr)}</span>`);
@@ -857,6 +870,7 @@ function addWaveformToZip(zip, options) {
     oversampling: activeMatch.oversampling,
     generatorLabel: generator.label,
     catalogPapr: activeMatch.papr,
+    catalogDataPapr: activeMatch.dataPapr,
     catalogMeanPacketPapr: activeMatch.meanPacketPapr,
     targetLength,
     rateWarning: rateWarningFor(ratePlan, generator),

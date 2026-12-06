@@ -356,6 +356,7 @@ function exportNotes(context) {
     oversampling,
     generatorLabel,
     catalogPapr,
+    catalogDataPapr,
     catalogMeanPacketPapr,
     targetLength,
     rateWarning,
@@ -432,6 +433,9 @@ function exportNotes(context) {
   if (catalogPapr && catalogPapr !== "N/A") {
     lines.push(`  Catalogue PAPR  : ${catalogPapr}`);
   }
+  if (catalogDataPapr && catalogDataPapr !== "N/A") {
+    lines.push(`  Data-field PAPR : ${catalogDataPapr}`);
+  }
   if (catalogMeanPacketPapr && catalogMeanPacketPapr !== "N/A") {
     lines.push(`  Mean packet PAPR: ${catalogMeanPacketPapr}`);
   }
@@ -439,11 +443,15 @@ function exportNotes(context) {
   lines.push(
     "",
     "  These can differ, and the difference is not an error. The catalogue figure",
-    "  skips inter-packet idle and trailing zero pad, because that is the honest",
-    "  way to describe the signal. The whole-file figure counts them, because the",
-    "  instrument plays them: they are part of the average power that comes out",
-    "  of the RF port. The whole-file figure is therefore the one written into",
-    "  the .wv header and the one to use for headroom.",
+    "  is the PAPR the PA sees while the signal is on: it skips inter-packet idle",
+    "  and trailing pad, and it is measured on the interpolated waveform, so peaks",
+    "  that fall between stored samples count (the generator's reconstruction",
+    "  plays them). The data-field figure, where given, covers the data field",
+    "  alone: it is the value the file was matched to its configuration's mean",
+    "  on. The whole-file figure is taken on the stored samples and counts idle",
+    "  and pad, because the instrument plays them: they are part of the average",
+    "  power that comes out of the RF port. The whole-file figure is therefore the",
+    "  one written into the .wv header and the one to use for headroom.",
     "",
     "  Set the instrument's RF level to the average power you want, and leave at",
     `  least ${stats.paprDb.toFixed(2)} dB of headroom above it so the peaks are not compressed by`,

@@ -184,6 +184,8 @@ sc_<order>qam_<filter>_alpha=<roll-off>_sym=<length>_osf=<oversampling>_papr=<av
 e.g. sc_4096qam_rrc_alpha=0.45_sym=1M_osf=4_papr=avg.bin
 ```
 
+Each SC file is one period of a seamless loop. [pa_sc_loop.m](Code/SC/pa_sc_loop.m) places the symbols on a grid of `sym × osf` samples and applies the exact root-raised-cosine spectrum in the frequency domain, so the file is band-limited exactly to (1 + α)/2 of the symbol rate, with no jump where a generator wraps it and no truncated-filter sidelobes. The `papr=avg` and `papr=max` targets are the mean PAPR of random loops of that length and of 1M-symbol loops, recomputed for this pulse shape in [sc_papr_targets.csv](Code/SC/sc_papr_targets.csv). Samples are float32 interleaved I,Q, peak-normalized to 1.0. The files published before December 2026 were cut from a linearly filtered stream with a truncated RRC; played as a loop, their wrap put 25–50 dBc of energy outside the channel and lifted the PAPR of five 100-symbol files by 0.1–0.6 dB.
+
 SC files have no fixed sample rate; the symbol rate is the generator's sample rate divided by `osf`. The `_properties.csv`, `_properties.mat` and `_constellation.png` files beside each waveform share its name. Files published before October 2026 were named `<order>-QAM_PAPR_{average,max}.bin`; [sc_rename_map.csv](Signals/Single%20Carrier/sc_rename_map.csv) maps every old path to its new one.
 
 ## PAPR Statistics
@@ -196,11 +198,17 @@ Rigorous PAPR distribution statistics are collected and provided on a per-signal
 
 ### What the browser reports per file
 
-Two figures are measured directly from each published file by
+The browser leads with the PAPR the PA sees, and gives the data-field PAPR each
+file was matched on beside it. The first two figures below are measured
+directly from each published file by
 [scripts/signal_analysis.py](scripts/signal_analysis.py):
 
-- **PAPR** -- `10*log10(peak power / mean power)` over the samples that carry
-  signal. Inter-packet idle and the trailing pad are excluded; they are found
+- **PAPR** -- the PAPR the PA sees: `10*log10(peak power / mean power)` over
+  the samples that carry signal, on the waveform as a generator plays it. The
+  file is interpolated 4x (exact DFT interpolation of the loop), because at the
+  export rate the stored samples miss peaks between samples: 0.16 dB on average,
+  up to 0.9 dB for 2x files and 1.6 dB for the 400 MHz 5G NR files at 1.22x. The ratio on the stored samples is kept in the catalog as
+  `paprSampled`. Inter-packet idle and the trailing pad are excluded; they are found
   rather than assumed, since a bare I/Q file does not describe its own packet
   layout. A run of at least 32 samples whose power is 70 dB or more below the
   file's peak is idle. The threshold is set below the peak rather than at
@@ -213,13 +221,27 @@ Two figures are measured directly from each published file by
   long packet at a wide bandwidth fills the memory on its own, and averaging a
   single measurement with itself would dress it up as a distribution.
 
-These are whole-packet figures, preamble included, and are not interchangeable
-with the data-field statistics in [Code/WiFi/papr_targets.csv](Code/WiFi/papr_targets.csv)
-that the MATLAB study produces. Usually the two agree closely, because the data
-field carries the peak. Where they do not, the preamble does: every WiFi 7 file
-in the library peaks 24-37 us in, inside the EHT preamble, which reads 1-3 dB
-above the data-field figure. That is the waveform, not a measurement artifact --
-a PA driven with the file sees that peak.
+- **Data-field PAPR** -- for WiFi and 5G NR files, the same ratio over the data
+  field alone at the 4x generation rate: the quantity each file was matched to
+  the mean of its configuration on, within 0.05 dB, and the statistic in
+  [Code/WiFi/papr_targets.csv](Code/WiFi/papr_targets.csv). It comes from each
+  file's `.json` sidecar, written by the 5G NR generators and, for WiFi, by
+  `validate_wifi('Sidecars', true)`, which re-measures it from the published
+  bytes.
+
+The two agree within 0.25 dB in WiFi 4, 5 and 6, where the data field holds the
+peak and sets the average power. They differ, by the waveform and not by the
+measurement, in two places. In WiFi 7 the EHT preamble's signal fields carry a
+fixed peak 25-40 us into each packet, above every data sample by more than 1 dB
+in 92 of 140 files and by up to 6.0 dB at 320 MHz (and by 0.75 dB, in VHT-SIG-A,
+in the two WiFi 5 160 MHz MCS 2 files). In the 5G NR downlink the two PDCCH
+symbols at the start of every slot sit about 10 dB below the rest, which lowers
+the average power, so the PAPR the PA sees is 0.5-0.9 dB above the data-field
+figure. In both cases the offset does not depend on the payload, so a
+file matched to the mean data-field PAPR is also typical by the PAPR the PA
+sees. Quote the PAPR when describing the file you measured with, and the
+data-field PAPR when comparing with the statistics in the article. See
+[How PAPR is measured](https://noyades.github.io/PA-standard-sig/papr.html).
 
 ## Validation
 
@@ -257,6 +279,7 @@ To repeat it: `matlab -batch "addpath('Code/5G'); validate_5g"`, or `validate_5g
 - **Integrity, peak location and spectrum.** As for 5G NR, plus a check that every packet sits where the generator places it: one packet every packet length plus 16 µs of idle, starting at sample 0.
 - **Blind receiver.** Only standard WLAN Toolbox functions are used, on the first and the last packet: packet detection and timing, L-SIG parity, `wlanFormatDetect`, and the CRC of the format's own signal field (HT-SIG, VHT-SIG-A, HE-SIG-A or U-SIG). The detected format, MCS and bandwidth must match the file name. At 320 MHz the receiver works on the lowest 20 MHz subchannel, since the legacy functions stop at 160 MHz.
 - **Exact preamble.** The payload length is recovered from the file: from HT-SIG, from VHT-SIG-B, or for HE and EHT from the L-SIG duration together with the generators' 300-symbol rule. The packet is regenerated through the generator's own pipeline, and every field before the data must match the file. That includes fields the receiver does not decode, such as EHT-SIG, which carries the EHT MCS.
+- **Data-field PAPR.** With the packet layout recovered, the file is resampled back to the 4x generation rate (exact, since the loop is band-limited) and its data-field PAPR measured by the generators' own definition. It must be within 0.06 dB of the target mean in [papr_targets.csv](Code/WiFi/papr_targets.csv): the generators' 0.05 dB tolerance plus 0.01 dB for resampling. `validate_wifi('Sidecars', true)` writes the result into a `.json` beside each file, which the signal browser shows as its data-field PAPR.
 - **Data.** The data EVM is measured against the constellation the file name claims. It must be within 3 dB of a perfect regenerated packet measured the same way, or below -80 dB. The second condition exists because wide EHT channels reach a floor of about -113 dB, where a 3 dB margin only reflects rounding-level differences far below what any instrument can resolve. The bits themselves cannot be checked, because the 802.11 data field has no frame check sequence and the files have no seed.
 
 Both comparisons are self-tested on regenerated packets. Every file was validated: 346 files, 1,106 packets, including 320 MHz at 1.875x. All 346 passed ([wifi_validation.csv](Validation/wifi_validation.csv)):
@@ -269,6 +292,7 @@ Both comparisons are self-tested on regenerated packets. Every file was validate
 | Data EVM | −72.5 dB (HT/VHT 20 MHz) |
 | Peak location (`freePeakOverDb`) | +0.004 dB |
 | Power beyond the channel edge | −154.9 dBc |
+| Data-field PAPR at 4x against its target (`dataPaprOverTargetDb`) | 0.050 dB |
 
 A peak-location figure a few thousandths of a dB above zero is expected. A cyclic prefix is a copy of the end of its symbol, so its first samples nearly equal samples a receiver reads. The check is there to catch a peak the shaping built, which would show up as tenths of a dB or more.
 
@@ -292,7 +316,16 @@ The floor a perfect regenerated packet reaches through this pipeline, the `selfT
 
 These are 35 dB or more below the 802.11 transmitter EVM limit at every MCS (−28 dB for 64-QAM up to −38 dB for 4096-QAM), and below what signal generators and analyzers resolve, typically −50 to −60 dB. A PA measurement with these files is therefore limited by the instruments, not the files. Measure the file through the generator and analyzer alone first, and treat that as the baseline.
 
-Single-carrier validation is in progress.
+**Single-carrier** ([pa_sc_loop.m](Code/SC/pa_sc_loop.m)). Each file is checked on the bytes written, as it would be played: looped. All 250 passed ([sc_validation.csv](Validation/sc_validation.csv)):
+
+| Check | Worst case |
+| --- | --- |
+| Length (`sym × osf` samples) and peak of 1.0 | 250 / 250 |
+| PAPR against its `papr=avg` or `papr=max` target | 0.020 dB |
+| Power beyond the RRC band edge, file played as a loop | −152.8 dBc |
+| Matched-filter EVM against the symbols from the stored bits | −156.7 dB |
+
+To repeat it: `matlab -batch "addpath('Code/SC'); pa_sc_loop('Stage', 'files')"` regenerates every file from its fixed seed and re-checks it.
 
 ## Requirements
 

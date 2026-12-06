@@ -4,7 +4,7 @@ import csv
 import json
 import re
 
-from signal_analysis import calculate_papr
+from signal_analysis import catalog_papr
 
 MANIFEST_FILE = os.path.join("docs", "manifest.json")
 
@@ -314,6 +314,52 @@ def nr_high_rate_configs(path=NR_FIRST_TX_RATE_CSV):
     return configs
 
 
+WRAP_NOTE_MIN_DB = 0.1
+
+
+def papr_fields(repo_path):
+    """PAPR fields of one catalog entry, and any note they call for.
+
+    papr is what the PA sees: peak over mean of the whole file as a generator
+    plays it, interpolated so peaks between samples count (see
+    signal_analysis.interpolated_papr). paprSampled is the same ratio on the
+    stored samples, the figure docs/contribute.js reproduces in the browser.
+    dataPapr / dataPaprTarget come from the file's .json sidecar where the
+    generator (5G NR) or validate_wifi (WiFi) wrote one: the data-field PAPR
+    each file was matched on, and the mean it was matched to. They differ from
+    papr where the preamble sets the peak (WiFi 7) or near-empty control
+    symbols lower the mean power (5G NR downlink).
+    """
+    m = catalog_papr(repo_path)
+
+    def db(value):
+        return f"{value} dB" if value is not None else "N/A"
+
+    fields = {
+        "papr": db(m["paprDb"]),
+        "paprSampled": db(m["sampledPaprDb"]),
+        "meanPacketPapr": db(m["meanPacketPaprDb"]),
+    }
+    try:
+        with open(os.path.splitext(repo_path)[0] + ".json", encoding="utf-8") as handle:
+            side = json.load(handle)
+    except (OSError, ValueError):
+        side = {}
+    if side.get("measureMode") == "data" and side.get("paprDb") is not None:
+        fields["dataPapr"] = db(round(float(side["paprDb"]), 2))
+        if side.get("targetMeanDb") is not None:
+            fields["dataPaprTarget"] = db(round(float(side["targetMeanDb"]), 2))
+
+    notes = []
+    wrap = m.get("wrapExcessDb")
+    if wrap is not None and wrap >= WRAP_NOTE_MIN_DB:
+        notes.append(
+            f"The end of this file does not join its start. Played as a loop, the "
+            f"jump at the wrap rings and sets the peak, {wrap:.2f} dB above any "
+            f"other sample ({m['paprDb'] - wrap:.2f} dB without the wrap).")
+    return fields, notes
+
+
 def index_nr():
     """Catalog entries for the 5G NR waveforms written by Code/5G/pa_5G_*.m.
 
@@ -358,7 +404,7 @@ def index_nr():
                 pass
             sample_rate_hz = side.get("sampleRateHz") or float(g["fs"]) * 1e6
 
-            papr, mean_packet_papr = calculate_papr(repo_path)
+            papr_info, papr_notes = papr_fields(repo_path)
             wf_id = (g["wf"] or "cpofdm").lower()
             entry = {
                 "id": f"mc-5g-{g['dir'].lower()}-{wf_id}-{g['mcs']}-{g['bw']}-{g['scs']}-{g['mem']}",
@@ -370,8 +416,7 @@ def index_nr():
                 "memoryLength": mem_label,
                 "oversampling": f"{g['osf']}x",
                 "sampleRateHz": sample_rate_hz,
-                "papr": f"{papr} dB" if papr is not None else "N/A",
-                "meanPacketPapr": f"{mean_packet_papr} dB" if mean_packet_papr is not None else "N/A",
+                **papr_info,
                 "data_file": repo_path,
                 "name": f"{standard} MCS{g['mcs']} {g['bw']}MHz {g['scs']}kHz {mem_label}",
                 "figures": figures.get((standard, g["mcs"], bandwidth), []),
@@ -380,7 +425,7 @@ def index_nr():
             if side.get("modulation"):
                 entry["modulation"] = side["modulation"]
                 entry["codeRate"] = side.get("codeRate")
-            notes = []
+            notes = list(papr_notes)
             if g["dir"].lower() == "dl":
                 if (g["bw"], g["scs"], g["mcs"]) in high_rate:
                     notes.append(NR_NOTE_HIGH_RATE)
@@ -461,17 +506,13 @@ def build_manifest():
                     print(f"WARNING: unknown standard prefix '{prefix}' in {repo_path}; skipping.")
                     continue
 
-                papr, mean_packet_papr = calculate_papr(repo_path)
-                papr_str = f"{papr} dB" if papr is not None else "N/A"
-                mean_packet_papr_str = (
-                    f"{mean_packet_papr} dB" if mean_packet_papr is not None else "N/A"
-                )
+                papr_info, papr_notes = papr_fields(repo_path)
 
                 figures = figures_for(by_combo, by_sweep, std_label, mcs, bw)
                 claimed_combos.add((std_label, mcs, bw))
                 real_keys.add((std_label, mcs, bw, mem))
 
-                manifest.append({
+                entry = {
                     "id": f"mc-{prefix_lower}-{mcs}-{bw}-{mem}",
                     "signalClass": "MC",
                     "signalFamily": "WiFi",
@@ -480,25 +521,27 @@ def build_manifest():
                     "bandwidth": f"{bw} MHz",
                     "memoryLength": mem_label,
                     "oversampling": f"{osf}x",
-                    "papr": papr_str,
-                    "meanPacketPapr": mean_packet_papr_str,
+                    **papr_info,
                     "data_file": repo_path,
                     "name": f"{std_label} MCS{mcs} {bw}MHz {mem_label}",
                     "figures": figures,
                     "isAlias": False
-                })
+                }
+                if papr_notes:
+                    entry["notes"] = papr_notes
+                manifest.append(entry)
 
                 for rule in ALIAS_CONFIGS:
                     if (prefix_lower == rule["source_prefix"]
                             and mcs_int <= rule["max_mcs"]
                             and bw_int in rule["allowed_bw"]):
                         alias_pending.append((rule, std_label, mcs, bw, mem, mem_label,
-                                              osf, papr_str, mean_packet_papr_str, repo_path))
+                                              osf, papr_info, repo_path))
 
     # Aliases are emitted only where no measured signal already covers that
     # combination, so real data always wins over a shared-waveform alias.
     for (rule, std_label, mcs, bw, mem, mem_label, osf,
-         papr_str, mean_packet_papr_str, repo_path) in alias_pending:
+         papr_info, repo_path) in alias_pending:
         alias_std = rule["alias_standard"]
         if (alias_std, mcs, bw, mem) in real_keys:
             print(f"Skipping {alias_std} alias for MCS{mcs} {bw}MHz {mem_label}: "
@@ -517,8 +560,7 @@ def build_manifest():
             "bandwidth": f"{bw} MHz",
             "memoryLength": mem_label,
             "oversampling": f"{osf}x",
-            "papr": papr_str,
-            "meanPacketPapr": mean_packet_papr_str,
+            **papr_info,
             "data_file": repo_path,
             "name": f"{alias_std} (via {std_label}) MCS{mcs} {bw}MHz {mem_label}",
             "figures": figures,
@@ -626,11 +668,7 @@ def build_manifest():
                 sym_label = f"{g['sym']} symbols"
                 rolloff_str = g["alpha"]
 
-                papr, mean_packet_papr = calculate_papr(repo_path)
-                papr_str = f"{papr} dB" if papr is not None else "N/A"
-                mean_packet_papr_str = (
-                    f"{mean_packet_papr} dB" if mean_packet_papr is not None else "N/A"
-                )
+                papr_info, papr_notes = papr_fields(repo_path)
 
                 # Link Figures from Figures/ directory matching roll-off
                 figures = []
@@ -646,7 +684,7 @@ def build_manifest():
                                         "path": os.path.join(fig_root, f_img).replace("\\", "/")
                                     })
 
-                manifest.append({
+                entry = {
                     "id": os.path.splitext(file)[0],
                     "signalClass": "SC",
                     "signalFamily": "QAM",
@@ -656,13 +694,15 @@ def build_manifest():
                     "paprVariant": SC_PAPR_VARIANT[g["papr"].lower()],
                     "filterType": g["filter"].upper(),
                     "oversampling": f"{g['osf']}x",
-                    "papr": papr_str,
-                    "meanPacketPapr": mean_packet_papr_str,
+                    **papr_info,
                     "data_file": repo_path,
                     "name": f"{mod_label} {sym_label} (Roll-off {rolloff_str}, "
                             f"{SC_PAPR_VARIANT[g['papr'].lower()]})",
                     "figures": figures
-                })
+                }
+                if papr_notes:
+                    entry["notes"] = papr_notes
+                manifest.append(entry)
 
     nr_entries = index_nr()
     print(f"Added {len(nr_entries)} 5G NR signal entries from {NR_SIGNAL_ROOT}.")
