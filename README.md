@@ -268,7 +268,18 @@ Every downlink file was validated: 522 files, 2,639 transport blocks, 10,150 slo
 | Power beyond the channel edge | −153.6 dBc |
 | Declared sample rate error | 0 ppm |
 
-The uplink files are being regenerated with the same transmit shaping and will be validated in full when that finishes; until then, [5g_validation.csv](Validation/5g_validation.csv) holds the earlier spot check, made on files from before the shaping.
+Every uplink file was validated the same way, after regeneration with the same transmit shaping: 1,026 files (522 CP-OFDM, 504 DFT-s-OFDM), 5,187 transport blocks, 19,950 slots. All 1,026 passed ([5g_ul_validation.csv](Validation/5g_ul_validation.csv)):
+
+| Check | Worst case |
+| --- | --- |
+| Transport blocks decoded, payload matched | 5,187 / 5,187 |
+| Slots bit-exact against the re-encoded block | 19,950 / 19,950 |
+| Grid EVM against the regenerated waveform | −83.9 dB (5 MHz); −91.5 to −127 dB at wider channels |
+| Peak location (`freePeakOverDb`) | +0.004 dB |
+| Power beyond the channel edge | −153.5 dBc |
+| Declared sample rate error | 0 ppm |
+
+[5g_validation.csv](Validation/5g_validation.csv) holds the earlier spot check, made on files from before the shaping.
 
 This checks that each exported file faithfully carries the waveform MATLAB's 5G Toolbox generated. It is not an independent check of the 3GPP configuration itself, since the receiver takes its channel and DM-RS positions from the same toolbox. The independent check so far is a set of spot measurements on Rohde & Schwarz equipment; a broader one on a third-party analyzer is planned. The findings above under [Before demodulating a 5G NR file](#before-demodulating-a-5g-nr-file) came out of this validation.
 
