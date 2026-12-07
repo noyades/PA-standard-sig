@@ -1,0 +1,19 @@
+{
+  "standard": "WiFi 5 (802.11ac)",
+  "format": "VHT",
+  "mcs": 1,
+  "bandwidthMHz": 20,
+  "oversampling": 2,
+  "sampleRateHz": 4.0E+7,
+  "generationOversampling": 4,
+  "numPackets": 8,
+  "dataSymbols": 376,
+  "packetUs": 1544,
+  "idleUs": 16,
+  "measureMode": "data",
+  "paprDb": 11.201698486834129,
+  "targetMeanDb": 11.2274365282576,
+  "targetStdDb": 0.349650691588765,
+  "sampleFormat": "float32 interleaved I,Q, peak 1.0",
+  "source": "validate_wifi_file"
+}

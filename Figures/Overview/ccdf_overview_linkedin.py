@@ -29,8 +29,11 @@ SIGNALS = [
      os.path.join(MC, "WiFi", "802.11N (WiFi4)", "wifi4_mcs=7_bw=20_osf=2_8MB.bin"), 4),
     ("5G NR downlink, 100 MHz, 64-QAM",
      os.path.join(MC, "5G NR", "Downlink", "5g_dl_mcs=27_bw=100_scs=30_osf=2_fs=245.76MSps_8MB.bin"), 4),
-    ("WiFi 7 (802.11be), 320 MHz, 4096-QAM",
-     os.path.join(MC, "WiFi", "802.11BE (WiFi7)", "wifi7_mcs=13_bw=320_osf=1.875_8MB.bin"), 4),
+    # The only WiFi 7 file whose peak lies in the data field: in the others the
+    # EHT preamble (U-SIG, ~25 us in) sets the file's peak, by up to 6.8 dB at
+    # 320 MHz, so the curve's end would not be the matched data-field PAPR.
+    ("WiFi 7 (802.11be), 160 MHz, QPSK",
+     os.path.join(MC, "WiFi", "802.11BE (WiFi7)", "wifi7_mcs=2_bw=160_osf=2_8MB.bin"), 4),
 ]
 COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600"]  # palette slots 1-4, light mode
 
@@ -64,7 +67,7 @@ def ccdf(db, grid):
     return 1.0 - np.searchsorted(s, grid, side="right") / len(s)
 
 
-grid = np.linspace(0, 14, 1401)
+grid = np.linspace(-15, 16, 6201)
 plt.rcParams.update({"font.family": "Segoe UI", "font.size": 13})
 fig, ax = plt.subplots(figsize=(6.0, 6.6), dpi=200)
 fig.subplots_adjust(left=0.13, right=0.96, top=0.85, bottom=0.36)
@@ -73,22 +76,28 @@ rows = []
 for (label, path, L), c in zip(SIGNALS, COLORS):
     db = active_power_db(path, L)
     y = ccdf(db, grid)
-    keep = y >= 1e-5
-    at4 = grid[np.argmax(y < 1e-4)]
+    n = len(db)
     peak = db.max()
-    rows.append((label, at4, peak, len(db)))
-    ax.semilogy(grid[keep], y[keep], color=c, lw=2.2, label=f"{label}  ({at4:.1f} dB)")
-    print(f"{label}: {at4:.2f} dB at 0.01%, PAPR {peak:.2f} dB, {len(db)} samples")
+    # Run each curve down to its last sample: the curve ends at the file's
+    # peak, i.e. at its PAPR, where only 1 sample in n remains above.
+    keep = y > 0
+    xs = np.append(grid[keep], peak)
+    ys = np.append(y[keep], 1.0 / n)
+    rows.append((label, peak, n))
+    ax.semilogy(xs, ys, color=c, lw=2.2, label=f"{label}  (PAPR {peak:.1f} dB)")
+    ax.plot(peak, 1.0 / n, "o", color=c, ms=6, mec="white", mew=1.0, zorder=5)
+    print(f"{label}: PAPR {peak:.2f} dB, {n} samples, "
+          f"median {np.median(db):.2f} dB, P(>0 dB) {np.mean(db > 0):.3f}")
 
 g = np.exp(-10 ** (grid / 10))
-keep = g >= 1e-5
+keep = g >= 1e-7
 ax.semilogy(grid[keep], g[keep], color="#8a8a8a", lw=1.6, ls=(0, (4, 3)),
-            label=f"Complex Gaussian reference  ({grid[np.argmax(g < 1e-4)]:.1f} dB)")
+            label="Complex Gaussian reference")
 
-ax.axhline(1e-4, color="#bdbdbd", lw=1, zorder=0)
-ax.text(13.9, 1.25e-4, "0.01%", ha="right", color="#6b6b6b", fontsize=11)
-ax.set_xlim(0, 14)
-ax.set_ylim(1e-5, 1.2)
+ax.axvline(0, color="#bdbdbd", lw=1, zorder=0)
+ax.text(-0.3, 2e-7, "average\npower", ha="right", va="bottom", color="#6b6b6b", fontsize=10)
+ax.set_xlim(-15, 16)
+ax.set_ylim(5e-8, 1.5)
 ax.set_xlabel("Instantaneous power above average (dB)")
 ax.set_ylabel("Probability of exceeding")
 ax.grid(True, which="major", color="#e6e6e6", lw=0.8)
@@ -98,13 +107,13 @@ for s in ("top", "right"):
 for s in ("left", "bottom"):
     ax.spines[s].set_color("#9c9c9c")
 ax.tick_params(colors="#4a4a4a")
-leg = ax.legend(loc="upper left", bbox_to_anchor=(-0.13, -0.15), fontsize=10, frameon=False, title="Power at 0.01% in parentheses",
+leg = ax.legend(loc="upper left", bbox_to_anchor=(-0.13, -0.15), fontsize=10, frameon=False, title="Dot = the file's peak sample, i.e. its PAPR",
                 title_fontsize=10, borderpad=0.6)
 leg._legend_box.align = "left"
 
 fig.text(0.03, 0.96, "The waveform sets the peak: power CCDF of library files",
          fontsize=15, weight="semibold", color="#1a1a1a")
-fig.text(0.03, 0.92, "Measured from the published files, interpolated to ~8\u00d7 oversampling",
+fig.text(0.03, 0.92, "Share of samples above each power level; each curve ends at its file's PAPR",
          fontsize=11, color="#5a5a5a")
 fig.text(0.03, 0.015, "PA Standard Signal Library \u00b7 noyades.github.io/PA-standard-sig \u00b7 "
          "doi:10.1109/MSSC.2026.3724620", fontsize=8.6, color="#7a7a7a")

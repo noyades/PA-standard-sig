@@ -23,11 +23,12 @@
   "slotAllocation": 0,
   "period": 1,
   "measureMode": "data",
-  "paprDb": 7.7664080866471092,
+  "paprDb": 7.7853072292758432,
   "targetMeanDb": 7.74364762270796,
   "targetStdDb": 0.221614346975381,
   "txFilterPassHz": 9.5475E+6,
   "txFilterStopHz": 1.0E+7,
+  "txShaping": "papr_cp_shape+crossfade",
   "format": "float32 interleaved I,Q, peak 1.0",
-  "seed": 246457
+  "seed": 205466
 }

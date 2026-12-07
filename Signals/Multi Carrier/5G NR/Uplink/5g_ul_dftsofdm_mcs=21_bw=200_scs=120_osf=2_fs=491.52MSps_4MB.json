@@ -32,11 +32,12 @@
   ],
   "period": 8,
   "measureMode": "data",
-  "paprDb": 9.4173185658319838,
+  "paprDb": 9.4661648812748052,
   "targetMeanDb": 9.46636485211936,
   "targetStdDb": 0.213258617127098,
   "txFilterPassHz": 9.51E+7,
   "txFilterStopHz": 1.0E+8,
+  "txShaping": "papr_cp_shape+crossfade",
   "format": "float32 interleaved I,Q, peak 1.0",
-  "seed": 816914
+  "seed": 547201
 }

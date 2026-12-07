@@ -1,0 +1,19 @@
+{
+  "standard": "WiFi 4 (802.11n)",
+  "format": "HT-MF",
+  "mcs": 6,
+  "bandwidthMHz": 20,
+  "oversampling": 2,
+  "sampleRateHz": 4.0E+7,
+  "generationOversampling": 4,
+  "numPackets": 8,
+  "dataSymbols": 376,
+  "packetUs": 1540,
+  "idleUs": 16,
+  "measureMode": "data",
+  "paprDb": 11.335181382792443,
+  "targetMeanDb": 11.3067079636679,
+  "targetStdDb": 0.354852390070955,
+  "sampleFormat": "float32 interleaved I,Q, peak 1.0",
+  "source": "validate_wifi_file"
+}

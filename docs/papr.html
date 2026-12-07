@@ -30,10 +30,10 @@
       <nav class="panel doc-toc" aria-label="On this page">
         <p class="eyebrow">On this page</p>
         <ol>
-          <li><a href="#figures">The two figures</a></li>
+          <li><a href="#figures">The figures</a></li>
           <li><a href="#idle">Finding the idle time</a></li>
           <li><a href="#threshold">Why 70 dB</a></li>
-          <li><a href="#targets">File PAPR and target PAPR</a></li>
+          <li><a href="#targets">PAPR and data-field PAPR</a></li>
           <li><a href="#samples">Sample and analog peaks</a></li>
           <li><a href="#repeat">Repeating the measurement</a></li>
         </ol>
@@ -41,13 +41,21 @@
 
       <article class="panel doc-body">
         <section id="figures">
-          <h2>1. The two figures</h2>
-          <p>Two figures are measured directly from each published file:</p>
+          <h2>1. The figures</h2>
+          <p>The Signal Browser reports these for each published file:</p>
           <ul>
             <li>
-              <strong>PAPR</strong>: <code>10&middot;log10(peak power / mean power)</code> over the
-              samples that carry signal. The idle time between packets and the pad at the end of the file
-              are left out.
+              <strong>PAPR</strong>, the PAPR the PA sees:
+              <code>10&middot;log10(peak power / mean power)</code> over the samples that carry signal,
+              measured on the waveform as a signal generator plays it. The idle time between packets and
+              the pad at the end of the file are left out, and the file is interpolated 4x (exact DFT
+              interpolation of the loop) so peaks that fall between stored samples count
+              (<a href="#samples">section 5</a>).
+            </li>
+            <li>
+              <strong>Data-field PAPR</strong>, for WiFi and 5G NR files: the same ratio over the data
+              field alone, at the 4x generation rate. This is the quantity each file was matched on, and it
+              is shown with the target mean it was matched to (<a href="#targets">section 4</a>).
             </li>
             <li>
               <strong>Mean packet PAPR</strong>: the same ratio computed inside each packet, then
@@ -126,25 +134,48 @@
         </section>
 
         <section id="targets">
-          <h2>4. File PAPR and target PAPR</h2>
+          <h2>4. PAPR and data-field PAPR</h2>
           <p>
-            The WiFi and 5G NR generators match each file to a target PAPR measured over the
-            <em>data field</em> alone, across many random payloads
-            (<a href="https://github.com/noyades/PA-standard-sig/blob/main/Code/WiFi/papr_targets.csv">papr_targets.csv</a>).
-            The browser's figure covers the <em>whole packet</em>, preamble included, because field
-            boundaries cannot be recovered from a bare I/Q file.
+            The WiFi and 5G NR generators match each file to the mean PAPR of its configuration, measured
+            over the <em>data field</em> alone across many random payloads
+            (<a href="https://github.com/noyades/PA-standard-sig/blob/main/Code/WiFi/papr_targets.csv">papr_targets.csv</a>),
+            within 0.05&nbsp;dB at 4x oversampling. The data field is where the random payload lives, so it
+            is what varies from one draw to the next. Every WiFi file's data-field PAPR is re-measured from
+            the published bytes by
+            <a href="https://github.com/noyades/PA-standard-sig/blob/main/Code/WiFi/validate_wifi_file.m">validate_wifi_file.m</a>,
+            which recovers the packet layout from the file's own signal fields; the 5G NR generators record
+            theirs in each file's <code>.json</code>.
           </p>
           <p>
-            The two usually agree closely, because the data field carries the peak; for example,
-            <code>wifi4_mcs=7_bw=20_osf=2_8MB.bin</code> reads 11.29&nbsp;dB against its 11.28&nbsp;dB
-            target. Where they
-            differ, the preamble is the cause: every WiFi 7 file peaks 24&ndash;37&nbsp;&micro;s in,
-            inside the EHT preamble, and reads 1&ndash;3&nbsp;dB above its data-field target. That is the
-            waveform, not a measurement artifact. A PA driven with the file sees that peak.
+            The PAPR the PA sees covers the whole signal. It is close to the data-field figure where the
+            data field holds the peak and sets the average power, as in WiFi 4, 5 and 6, within
+            0.25&nbsp;dB: <code>wifi4_mcs=7_bw=20_osf=2_8MB.bin</code> reads 11.29&nbsp;dB against a
+            data-field PAPR of 11.28&nbsp;dB. Elsewhere the two differ, and the difference is the waveform,
+            not a measurement artifact:
+          </p>
+          <ul>
+            <li>
+              <strong>WiFi 7</strong>: the EHT preamble's signal fields, repeated in every 20&nbsp;MHz
+              subchannel, carry a fixed peak 25&ndash;40&nbsp;&micro;s into each packet. In most WiFi 7 files
+              it is higher than any data sample: by more than 1&nbsp;dB in 92 of 140 files, and by up to
+              6.0&nbsp;dB at 320&nbsp;MHz. The PA sees that peak once per packet. The same happens, by
+              0.75&nbsp;dB, in the two WiFi 5 160&nbsp;MHz MCS&nbsp;2 files, whose peak lies in VHT-SIG-A.
+            </li>
+            <li>
+              <strong>5G NR downlink</strong>: the first two OFDM symbols of every slot carry only the
+              PDCCH control region and sit about 10&nbsp;dB below the rest, which lowers the average power.
+              The peak still falls in the data, so the PAPR the PA sees is 0.5&ndash;0.9&nbsp;dB above the
+              data-field figure. Most of that is set by the bandwidth and subcarrier spacing; up to
+              0.15&nbsp;dB more comes from peaks between the 4x samples the data-field figure is taken on.
+            </li>
+          </ul>
+          <p>
+            In both cases the offset does not depend on the random payload, so a file matched to the mean
+            data-field PAPR is also a typical file by the PAPR the PA sees.
           </p>
           <div class="doc-callout">
-            Quote the whole-packet figure when describing the file you measured with, and the data-field
-            target when comparing against the statistics in the article.
+            Quote the PAPR (what the PA sees) when describing the file you measured with, and the
+            data-field PAPR when comparing against the statistics in the article.
           </div>
         </section>
 
@@ -152,9 +183,23 @@
           <h2>5. Sample and analog peaks</h2>
           <p>
             PAPR matching is done at 4x oversampling, before the file is resampled to its 2x export rate.
-            The matched value is therefore close to the analog PAPR of the played waveform. The file's own
-            samples can read a few tenths of a dB lower, because at 2x they miss some peaks that fall
-            between samples. The generator's interpolation restores those peaks, so the PA sees them.
+            The file's own samples read about 0.16&nbsp;dB lower on average, because at the export rate they
+            miss peaks that fall between samples: up to 0.9&nbsp;dB for 2x files, and up to 1.6&nbsp;dB for the
+            400&nbsp;MHz 5G NR files, which ship at 1.22x. The generator's reconstruction
+            restores those peaks, so the PA sees them. The browser's PAPR is therefore taken on the file
+            interpolated 4x, which treats the file as one period of the loop the generator plays.
+          </p>
+          <p>
+            The ratio on the stored samples, which is what the contribution page measures in your browser,
+            is kept in the catalog as <code>paprSampled</code>.
+          </p>
+          <p>
+            Every library file is a seamless loop, so the interpolation adds nothing at the wrap. The
+            single-carrier files published before December 2026 were not: they were cut from a linearly
+            filtered stream, and played as a loop the jump at the wrap rang, rising 0.1&ndash;0.6&nbsp;dB above
+            every other sample in five 100-symbol files. They have been regenerated as exact
+            root-raised-cosine loops. If a contributed file does not loop seamlessly, the ringing is part
+            of what the PA sees, so it stays in the PAPR and the browser notes how much it adds.
           </p>
         </section>
 
@@ -173,7 +218,10 @@ sys.path.insert(0, "scripts")
 from signal_analysis import describe
 
 stats = describe("wifi4_mcs=7_bw=20_osf=2_8MB.bin")
-print(stats["paprDb"], stats["meanPacketPaprDb"], stats["packets"])</code></pre>
+print(stats["paprDb"], stats["meanPacketPaprDb"], stats["packets"])  # on the stored samples
+
+from signal_analysis import catalog_papr
+print(catalog_papr("wifi4_mcs=7_bw=20_osf=2_8MB.bin"))  # what the browser reports</code></pre>
         </section>
       </article>
     </main>
