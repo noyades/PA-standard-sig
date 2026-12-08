@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06).
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Item 10's pulse shape was settled on 2026-12-08.
 
 ## Summary
 
@@ -232,6 +232,7 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 
 - Generation: ISFFT (FFT along delay, IFFT along Doppler) onto the NR OFDM modulator, rectangular pulse, **one cyclic prefix per frame** (the length of the N NR CPs it replaces, so airtime matches the 5G files). With the FFT size equal to M this is the inverse-Zak / DD-domain form. One prefix per symbol is dropped: the prototype showed no PAPR difference.
 - Sweep: **N ∈ {4, 8, 16, 32}**; QPSK / 16QAM / 64QAM; pilot off or embedded at 2–3 power levels. N = 4 is added because the separation from CP-OFDM is largest at small N and N = 8 was the only setting that differed meaningfully.
+- Pulse (2026-12-08): **rectangular only**. No windowed or smoother pulse, so the grid does not multiply.
 
 **Notes.**
 
@@ -241,7 +242,6 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 
 **Open questions.**
 
-- Pulse shape: rectangular only, or also a smoother window? Each added pulse multiplies the grid.
 - Pilot axis: which power levels and guard sizes? The prototype used a guard of (2·l_max+1) × (4·k_max+1) bins with l_max = the NR CP in delay bins and k_max = 1; Raviteja et al. specify pilot power as pilot SNR (30–60 dB), which is not the same quantity as our pilot-to-data ratio.
 - Reference anchor: no 3GPP numerology exists (RAN1 #124–#126 chair notes do not mention OTFS; #124 briefly listed "AFDM based on DFT-s-OFDM", not OTFS, and dropped it at #124bis; see item 11). Citable candidates are Raviteja et al. (M = 512, N = 128, Δf = 15 kHz, fc = 4 GHz; low-latency case M = 128, N = 16) and the NR-aligned preprint "Zak-OTFS over CP-OFDM" (arXiv:2508.03906, M = 48 at 15/30 kHz, not peer reviewed). Values were read from arXiv / author preprints; check them against the published IEEE versions before citing.
 
@@ -260,6 +260,10 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 - Large pilots reach DFT-s-OFDM levels (q = 3, +6 dB: 8.3–8.4 dB) only because 75% of the power is then pilot: like adding a constant-envelope carrier, PAPR falls as the data's share falls. Do not report this as AFDM approaching DFT-s-OFDM.
 - The guard is expensive on NR numerology: the paper's Q = (l_max+1)(2(α_max+ξν)+1) − 1 zeros each side (eq. 52), with l_max = the NR CP in critical samples (89), gives 179 bins at q = 1 and 539 bins (42% of the symbol) at q = 3. At q = 13, the largest c1 the delay spread allows, no guard fits.
 
+**Decisions (2026-12-08).**
+
+- c1 = **3/(2N)** (q = 3, i.e. α_max + ξν = 1), fixed for every file. This is the usual design-channel value; PAPR does not depend on it, and the cost is the larger pilot guard (539 bins with the NR CP as l_max).
+
 **Notes.**
 
 - Generation: as the prototype, IDAFT DFT-precoded onto the NR OFDM modulator. Per file, state c1, c2 and that the CPP equals the CP.
@@ -270,8 +274,7 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 
 **Open questions.**
 
-- c1: fix one design-channel value (q = 3, i.e. α_max + ξν = 1, is the obvious choice) or keep q = 1 for its smaller guard? PAPR does not depend on it; only the guard overhead does.
-- Pilot shares to publish, and whether the guard sizes above (from eq. 52 with the NR CP as l_max) are acceptable or a shorter design delay spread should be assumed.
+- Pilot shares to publish, and whether the q = 3 guard (539 bins, 42% of the symbol, from eq. 52 with the NR CP as l_max) is acceptable or a shorter design delay spread should be assumed.
 - The formulas above were read from the arXiv version (2204.12798) through a summarizing fetch tool; check the equation numbers against the published IEEE TWC paper before citing.
 
 **Done when.** As item 10, with AFDM and OTFS results plotted on shared axes with the 5G CP-OFDM and DFT-s-OFDM baselines.
