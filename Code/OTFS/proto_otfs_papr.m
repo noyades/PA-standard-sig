@@ -16,8 +16,10 @@
 %              DD-domain form when the FFT size equals M)
 %  Embedded pilot (Raviteja et al.): one DD impulse at the frame centre in a
 %  zero guard of (2*lmax+1) delay x (4*kmax+1) Doppler bins, lmax = CP in
-%  delay bins, kmax = 1. Pilot energy is set relative to "energy-neutral"
-%  (pilot carries the energy the guard bins would have).
+%  delay bins, kmax = 1. Pilot energy is set by its share of the frame's
+%  power, share = Ep / (Ep + data bins), so OTFS and AFDM pilots compare
+%  directly (2026-12-08; the first runs used energy relative to
+%  "energy-neutral" and are kept in proto_otfs_papr.csv).
 %
 %  Three sampling cases:
 %    crit - FFT size = M, no guard band, no filter (the textbook case)
@@ -40,18 +42,19 @@ passHz = (6*nrb + 0.5) * scs;  stopHz = bw/2;
 Ns   = [4 8 16 32];
 cpModes = {'frame'};       % 'sym' dropped 2026-11-30: <= 0.1 dB from 'frame'
 mods = {'QPSK', 4; '16QAM', 16; '64QAM', 64};
-pilotDb = [-Inf -6 0 6];                        % -Inf = no pilot
+pilotShare = [0 0.01 0.10];                     % 0 = no pilot
+tag = 'share';                                  % output file suffix
 cases = struct('name', {'crit', 'nom', 'gen'}, 'nfft', {M, 2048, 8192}, 'filt', {false, false, true});
 
 % Configurations: {label, waveform, N, cpMode, modIdx, pilotDb}
 cfgs = {};
 for mi = 1:size(mods,1)
-    cfgs(end+1,:) = {sprintf('CP-OFDM %s', mods{mi,1}), 'ofdm', 0, 'sym', mi, -Inf}; %#ok<SAGROW>
-    cfgs(end+1,:) = {sprintf('DFT-s-OFDM %s', mods{mi,1}), 'dfts', 0, 'sym', mi, -Inf}; %#ok<SAGROW>
+    cfgs(end+1,:) = {sprintf('CP-OFDM %s', mods{mi,1}), 'ofdm', 0, 'sym', mi, 0}; %#ok<SAGROW>
+    cfgs(end+1,:) = {sprintf('DFT-s-OFDM %s', mods{mi,1}), 'dfts', 0, 'sym', mi, 0}; %#ok<SAGROW>
     for N = Ns
         for cp = cpModes
-            for p = pilotDb
-                if isinf(p), ptag = 'off'; else, ptag = sprintf('%+d dB', p); end
+            for p = pilotShare
+                if p == 0, ptag = 'off'; else, ptag = sprintf('%g%%', 100*p); end
                 cfgs(end+1,:) = {sprintf('OTFS N=%d %s-CP %s pilot %s', N, cp{1}, mods{mi,1}, ptag), ...
                     'otfs', N, cp{1}, mi, p}; %#ok<SAGROW>
             end
@@ -61,18 +64,18 @@ end
 nCfg = size(cfgs, 1);
 papr = nan(nCfg, numel(cases), nTrials);
 pilotRatioDb = nan(nCfg, 1);
-ccdfEdges = 0:0.1:20;
+ccdfEdges = 0:0.1:30;                            % 10% pilot peaks near 21 dB
 ccdf = zeros(nCfg, numel(ccdfEdges));            % gen case, pooled
 
 t0 = tic;
 for c = 1:nCfg
-    [~, wf, N, cpMode, mi, pDb] = cfgs{c,:};
+    [~, wf, N, cpMode, mi, pShare] = cfgs{c,:};
     Q = mods{mi,2};
     for t = 1:nTrials
         seed = randi(2^31-1);
         for k = 1:numel(cases)
             rng(seed);                           % same symbols in every case
-            [x, pr] = build(wf, N, cpMode, Q, pDb, M, nSym, cases(k).nfft);
+            [x, pr] = build(wf, N, cpMode, Q, pShare, M, nSym, cases(k).nfft);
             if cases(k).filt
                 x = papr_loop_filter(x, cases(k).nfft*scs, passHz, stopHz);
             end
@@ -93,10 +96,13 @@ ccdf = ccdf / nTrials;
 T = table(string(cfgs(:,1)), string(cfgs(:,2)), cell2mat(cfgs(:,3)), string(cfgs(:,4)), ...
     string(mods(cell2mat(cfgs(:,5)),1)), cell2mat(cfgs(:,6)), pilotRatioDb, ...
     mean(papr(:,1,:),3), mean(papr(:,2,:),3), mean(papr(:,3,:),3), std(papr(:,3,:),0,3), ...
-    'VariableNames', {'label','waveform','N','cp','modulation','pilot_rel_db','pilot_over_data_db', ...
+    'VariableNames', {'label','waveform','N','cp','modulation','pilot_share','pilot_over_data_db', ...
     'crit_mean_db','nom_mean_db','gen_mean_db','gen_std_db'});
-writetable(T, fullfile(outDir, 'proto_otfs_papr.csv'));
-save(fullfile(outDir, 'proto_otfs_papr.mat'), 'T', 'papr', 'ccdf', 'ccdfEdges', 'cfgs', 'nTrials');
+writetable(T, fullfile(outDir, sprintf('proto_otfs_papr_%s.csv', tag)));
+C = array2table(ccdf.', 'VariableNames', cfgs(:,1).');
+C = [table(ccdfEdges.', 'VariableNames', {'level_db'}) C];
+writetable(C, fullfile(outDir, sprintf('proto_otfs_ccdf_%s.csv', tag)));
+save(fullfile(outDir, sprintf('proto_otfs_papr_%s.mat', tag)), 'T', 'papr', 'ccdf', 'ccdfEdges', 'cfgs', 'nTrials');
 
 fprintf('Data saved in %.1f min.\n', toc(t0)/60);
 if ~strcmp(getenv_def('OTFS_PROTO_PLOTS', '0'), '1')
@@ -126,7 +132,7 @@ end
 fprintf('Done in %.1f min. Results in %s\n', toc(t0)/60, outDir);
 
 % ===========================================================================
-function [x, pilotOverDataDb] = build(wf, N, cpMode, Q, pDb, M, nSym, nfft)
+function [x, pilotOverDataDb] = build(wf, N, cpMode, Q, pShare, M, nSym, nfft)
 % One 8 ms burst. CP lengths follow NR normal CP at 15 kHz (160 on symbols 0
 % and 7 of each subframe, 144 otherwise, at FFT 2048), scaled to NFFT.
 cpLen = round(144 * nfft / 2048) * ones(nSym, 1);
@@ -147,11 +153,12 @@ switch wf
         x = [];
         for fr = 1:nFrames
             X = reshape(qam(M*N), M, N);         % delay x Doppler
-            if ~isinf(pDb)
+            if pShare > 0
                 dl = -lmax:lmax; dk = -min(2*kmax, floor((N-1)/2)):min(2*kmax, floor(N/2)-1);
                 lp = M/2 + 1; kp = N/2 + 1;
                 X(lp+dl, kp+dk) = 0;
-                Ep = numel(dl)*numel(dk) * 10^(pDb/10);   % energy-neutral at 0 dB
+                G = numel(dl)*numel(dk);
+                Ep = pShare * (M*N - G) / (1 - pShare);   % Ep / (Ep + data) = share
                 X(lp, kp) = sqrt(Ep);
                 pilotOverDataDb = 10*log10(Ep);
             end

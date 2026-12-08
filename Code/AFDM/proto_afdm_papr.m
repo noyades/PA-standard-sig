@@ -25,6 +25,12 @@
 %  (2Q+1 > M), so it is pilot-off only. A DAFT-domain impulse is a
 %  constant-envelope chirp in time, unlike OTFS's delay-domain impulse.
 %
+%  2026-12-08: after c1 was fixed at q = 3 (c2 irrational), the sweep was cut
+%  to those settings and the pilot set by its share of the symbol's power,
+%  share = Ep / (Ep + data bins), matching proto_otfs_papr. Outputs carry the
+%  suffix _share; the first run's files (pilot relative to energy-neutral,
+%  q = 1/3/13) are kept unsuffixed.
+%
 %  Sampling cases and PAPR definition as proto_otfs_papr: crit (FFT = M),
 %  nom (FFT 2048), gen (FFT 8192 + papr_loop_filter to the 5G mask).
 %  Results, including the pooled gen-rate CCDF, are written as CSV before
@@ -46,20 +52,16 @@ lMax = round(144 * M / 2048);                   % NR CP in critical samples
 mods = {'QPSK', 4; '16QAM', 16; '64QAM', 64};
 cases = struct('name', {'crit', 'nom', 'gen'}, 'nfft', {M, 2048, 8192}, 'filt', {false, false, true});
 
-% {label, waveform, q (c1 = q/(2M)), c2, pilotDb}
+% {label, waveform, q (c1 = q/(2M)), c2, pilotShare, modIdx}
+tag = 'share';                                  % output file suffix
 cfgs = {};
 for mi = 1:size(mods,1)
     m = mods{mi,1};
-    cfgs(end+1,:) = {sprintf('CP-OFDM %s', m), 'ofdm', 0, 0, -Inf, mi}; %#ok<SAGROW>
-    cfgs(end+1,:) = {sprintf('DFT-s-OFDM %s', m), 'dfts', 0, 0, -Inf, mi}; %#ok<SAGROW>
-    for q = [1 3 13]
-        cfgs(end+1,:) = {sprintf('AFDM q=%d %s pilot off', q, m), 'afdm', q, 0, -Inf, mi}; %#ok<SAGROW>
-    end
-    cfgs(end+1,:) = {sprintf('AFDM q=3 c2=irr %s pilot off', m), 'afdm', 3, sqrt(2)/M, -Inf, mi}; %#ok<SAGROW>
-    for q = [1 3]
-        for p = [-6 0 6]
-            cfgs(end+1,:) = {sprintf('AFDM q=%d %s pilot %+d dB', q, m, p), 'afdm', q, 0, p, mi}; %#ok<SAGROW>
-        end
+    cfgs(end+1,:) = {sprintf('CP-OFDM %s', m), 'ofdm', 0, 0, 0, mi}; %#ok<SAGROW>
+    cfgs(end+1,:) = {sprintf('DFT-s-OFDM %s', m), 'dfts', 0, 0, 0, mi}; %#ok<SAGROW>
+    for p = [0 0.01 0.10]
+        if p == 0, ptag = 'off'; else, ptag = sprintf('%g%%', 100*p); end
+        cfgs(end+1,:) = {sprintf('AFDM q=3 %s pilot %s', m, ptag), 'afdm', 3, sqrt(2)/M, p, mi}; %#ok<SAGROW>
     end
 end
 nCfg = size(cfgs, 1);
@@ -71,13 +73,13 @@ ccdf = zeros(nCfg, numel(ccdfEdges));
 
 t0 = tic;
 for c = 1:nCfg
-    [~, wf, q, c2, pDb, mi] = cfgs{c,:};
+    [~, wf, q, c2, pShare, mi] = cfgs{c,:};
     Q = mods{mi,2};
     for t = 1:nTrials
         seed = randi(2^31-1);
         for k = 1:numel(cases)
             rng(seed);
-            [x, pr, gb] = build(wf, q, c2, pDb, Q, M, nSym, lMax, cases(k).nfft);
+            [x, pr, gb] = build(wf, q, c2, pShare, Q, M, nSym, lMax, cases(k).nfft);
             if cases(k).filt
                 x = papr_loop_filter(x, cases(k).nfft*scs, passHz, stopHz);
             end
@@ -97,17 +99,17 @@ ccdf = ccdf / nTrials;
 T = table(string(cfgs(:,1)), string(cfgs(:,2)), cell2mat(cfgs(:,3)), cell2mat(cfgs(:,4)), ...
     string(mods(cell2mat(cfgs(:,6)),1)), cell2mat(cfgs(:,5)), guardBins, pilotOverDataDb, ...
     mean(papr(:,1,:),3), mean(papr(:,2,:),3), mean(papr(:,3,:),3), std(papr(:,3,:),0,3), ...
-    'VariableNames', {'label','waveform','c1_q','c2','modulation','pilot_rel_db','guard_bins', ...
+    'VariableNames', {'label','waveform','c1_q','c2','modulation','pilot_share','guard_bins', ...
     'pilot_over_data_db','crit_mean_db','nom_mean_db','gen_mean_db','gen_std_db'});
-writetable(T, fullfile(outDir, 'proto_afdm_papr.csv'));
+writetable(T, fullfile(outDir, sprintf('proto_afdm_papr_%s.csv', tag)));
 C = array2table(ccdf.', 'VariableNames', cfgs(:,1).');
 C = [table(ccdfEdges.', 'VariableNames', {'level_db'}) C];
-writetable(C, fullfile(outDir, 'proto_afdm_ccdf.csv'));
-save(fullfile(outDir, 'proto_afdm_papr.mat'), 'T', 'papr', 'ccdf', 'ccdfEdges', 'cfgs', 'nTrials');
+writetable(C, fullfile(outDir, sprintf('proto_afdm_ccdf_%s.csv', tag)));
+save(fullfile(outDir, sprintf('proto_afdm_papr_%s.mat', tag)), 'T', 'papr', 'ccdf', 'ccdfEdges', 'cfgs', 'nTrials');
 fprintf('Data saved in %.1f min. Results in %s\n', toc(t0)/60, outDir);
 
 % ===========================================================================
-function [x, pilotOverDataDb, guardBins] = build(wf, q, c2, pDb, Q, M, nSym, lMax, nfft)
+function [x, pilotOverDataDb, guardBins] = build(wf, q, c2, pShare, Q, M, nSym, lMax, nfft)
 cpLen = round(144 * nfft / 2048) * ones(nSym, 1);
 cpLen(1:7:end) = round(160 * nfft / 2048);
 pilotOverDataDb = NaN; guardBins = 0;
@@ -121,12 +123,12 @@ switch wf
     case 'afdm'
         n = (0:M-1).';
         c1 = q / (2*M);
-        if ~isinf(pDb)
+        if pShare > 0
             Qg = (lMax+1)*q - 1;
             mp = M/2 + 1;
             D(mp-Qg:mp+Qg, :) = 0;
             guardBins = 2*Qg + 1;
-            Ep = guardBins * 10^(pDb/10);      % energy-neutral at 0 dB
+            Ep = pShare * (M - guardBins) / (1 - pShare);   % Ep / (Ep + data) = share
             D(mp, :) = sqrt(Ep);
             pilotOverDataDb = 10*log10(Ep);
         end
