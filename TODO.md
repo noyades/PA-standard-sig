@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Item 10's pulse shape was settled on 2026-12-08.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day.
 
 ## Summary
 
@@ -17,8 +17,8 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (UI fixed; CI check open) |
 | 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
-| 10 | Speculative OTFS signals | Speculative waveforms | — (5G targets complete; prototype done, pilot axis open) |
-| 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding; prototype done) |
+| 10 | Speculative OTFS signals | Speculative waveforms | — (5G targets complete; prototype done, grid decided) |
+| 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding; prototype done, grid decided) |
 
 ---
 
@@ -228,21 +228,36 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 - One prefix per frame and one per symbol differ by ≤ 0.1 dB, inside the trial spread.
 - The embedded pilot dominates. At energy-neutral power (the pilot carries the guard region's energy) it adds +10.8 / +8.2 / +5.8 dB at N = 8 / 16 / 32 (+11.6 dB at N = 4), and still +1.9 to +5.8 dB at 6 dB below that. The peak is deterministic (std 0.03–0.1 dB, the same at every sampling rate): with a rectangular pulse the DD impulse becomes one narrow pulse per symbol at the pilot delay, 10·log10(Ep/N) above the mean (20.5 dB at N = 8, 14.5 dB at N = 32), occupying about 0.1% of samples at the 4× rate. That shows as a flat shelf near 10⁻³ in the CCDF. It is the same pinning `warn_if_preamble_pinned` flags in WiFi. This contradicts the claim in Raviteja, Phan and Hong, IEEE TVT 2019, that pilot power does not affect peak transmit power; that paper does not measure it.
 
+**Pilot-share rerun (2026-12-08).** The same prototype with the pilot set by its share of transmitted power (pilot power over total power: off, 1%, 10%), so OTFS and AFDM pilots compare directly. Results in `proto_otfs_papr_share.csv`; the shared CCDF figure is [Code/AFDM/proto_results/proto_share_ccdf.html](Code/AFDM/proto_results/proto_share_ccdf.html). Pilot-off values and baselines repeat the first run within 0.1 dB.
+
+| Burst PAPR, QPSK (dB) | no pilot | 1% pilot | 10% pilot |
+| --- | --- | --- | --- |
+| OTFS N = 4 | 9.96 | 12.08 | 21.32 |
+| OTFS N = 8 | 10.46 | 13.21 | 21.74 |
+| OTFS N = 16 | 10.83 | 14.20 | 22.07 |
+| OTFS N = 32 | 11.15 | 14.53 | 22.19 |
+
+16QAM and 64QAM agree within 0.3 dB (CP-OFDM 11.26 dB, DFT-s-OFDM 7.73 dB).
+
+- Even 1% pins the peak, 1–3 dB above no pilot. The estimate that it would sit at the data peak (pulse alone 10·log10(0.01·1272) ≈ 11 dB) was wrong: the data adds to the pulse at the same instant.
+- At 1% the rise grows with N because the guard blanks less of the pilot's neighbourhood: at N = 4 it zeroes 3 of the 4 Doppler bins around the pilot delay, so the pulse sits in a nearly empty stretch; at N = 32 it zeroes 5 of 32. The 1% std is 0.06–0.13 dB at N = 4 and 0.35–0.45 dB at N = 32, the same picture.
+- At 10% the pilot sets the peak outright (21.3–22.2 dB, std ≤ 0.16 dB), close to the pulse-alone estimate of 21 dB.
+
 **Decisions (2026-11-30).**
 
 - Generation: ISFFT (FFT along delay, IFFT along Doppler) onto the NR OFDM modulator, rectangular pulse, **one cyclic prefix per frame** (the length of the N NR CPs it replaces, so airtime matches the 5G files). With the FFT size equal to M this is the inverse-Zak / DD-domain form. One prefix per symbol is dropped: the prototype showed no PAPR difference.
-- Sweep: **N ∈ {4, 8, 16, 32}**; QPSK / 16QAM / 64QAM; pilot off or embedded at 2–3 power levels. N = 4 is added because the separation from CP-OFDM is largest at small N and N = 8 was the only setting that differed meaningfully.
+- Sweep: **N ∈ {4, 8, 16, 32}**; QPSK / 16QAM / 64QAM; pilot as below. N = 4 is added because the separation from CP-OFDM is largest at small N and N = 8 was the only setting that differed meaningfully.
+- Pilot (2026-12-08): **its own axis, set by power share: off, 1%, 10%**, the same shares as AFDM. Guard as in the prototype: (2·l_max+1) × (4·k_max+1) bins with l_max = the NR CP in delay bins and k_max = 1 (905 bins; 543 at N = 4, where only 3 Doppler bins fit). Full-file PAPR stays primary for every file; the pilot-off files are the OTFS-only reference. State the share and guard overhead (2–11% of the frame) in each sidecar.
 - Pulse (2026-12-08): **rectangular only**. No windowed or smoother pulse, so the grid does not multiply.
 
 **Notes.**
 
-- Measure with and without the pilot, and in both `data` and `full` modes, as the 5G scripts do. Because the pilot peak is deterministic, `full` mode will be pinned to it; decide whether the pilot belongs in `full` or is its own axis.
+- Because the pilot peak is deterministic, pilot files are pinned to it in `full` mode, the way WiFi files are pinned by their preamble. Flag it the same way (`warn_if_preamble_pinned`) and say in the README that the pilot, not OTFS, sets those numbers.
 - With one prefix per frame, `papr_cp_shape` has almost no free samples (it relies on the first half of every symbol's CP), so the free mask needs its own design and the asymmetry against 5G needs stating.
 - No standard receiver exists, so validation is our own inverse transform plus DD-domain EVM and pilot location, which is weaker than the 5G/WiFi validation; the README should say so.
 
 **Open questions.**
 
-- Pilot axis: which power levels and guard sizes? The prototype used a guard of (2·l_max+1) × (4·k_max+1) bins with l_max = the NR CP in delay bins and k_max = 1; Raviteja et al. specify pilot power as pilot SNR (30–60 dB), which is not the same quantity as our pilot-to-data ratio.
 - Reference anchor: no 3GPP numerology exists (RAN1 #124–#126 chair notes do not mention OTFS; #124 briefly listed "AFDM based on DFT-s-OFDM", not OTFS, and dropped it at #124bis; see item 11). Citable candidates are Raviteja et al. (M = 512, N = 128, Δf = 15 kHz, fc = 4 GHz; low-latency case M = 128, N = 16) and the NR-aligned preprint "Zak-OTFS over CP-OFDM" (arXiv:2508.03906, M = 48 at 15/30 kHz, not peer reviewed). Values were read from arXiv / author preprints; check them against the published IEEE versions before citing.
 
 **Done when.** A target table and a set of exported files exist for the agreed grid, each labeled non-standard, with PDF/CCDF figures directly comparable to the 5G results.
@@ -258,23 +273,25 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 - Without a pilot, AFDM is CP-OFDM for PAPR: 11.29–11.43 dB across all modulations, c1 = q/(2N) with q ∈ {1, 3, 13}, and c2 = 0 or irrational, against CP-OFDM 11.26–11.51 dB; every setting crosses CCDF 10⁻⁴ at 9.6 dB. Neither c1 nor c2 moves it, consistent with Lu, El-Hajjar and Yang (arXiv:2512.17679). At the critical rate the chirps change only phase.
 - The embedded pilot lowers PAPR instead of raising it. A DAFT-domain pilot is a constant-envelope chirp in time, not a pulse. At pilot shares (pilot power over total power) comparable to the OTFS case, the effect is −0.1 to −0.3 dB (q = 1 at energy-neutral power, 14% share; q = 3 at −6 dB, 16%), against +10.8 dB for OTFS N = 8 at a 9% share. No source read so far states or measures this.
 - Large pilots reach DFT-s-OFDM levels (q = 3, +6 dB: 8.3–8.4 dB) only because 75% of the power is then pilot: like adding a constant-envelope carrier, PAPR falls as the data's share falls. Do not report this as AFDM approaching DFT-s-OFDM.
+
+**Pilot-share rerun (2026-12-08).** With c1 = 3/(2N), irrational c2, and the pilot set by power share as in item 10 (results in `proto_afdm_papr_share.csv`, figure [proto_share_ccdf.html](Code/AFDM/proto_results/proto_share_ccdf.html)): no pilot 11.33–11.37 dB, 1% 11.23–11.28 dB, 10% 11.15–11.27 dB across QPSK / 16QAM / 64QAM. The pilot lowers PAPR by 0.06–0.19 dB, against a burst-to-burst spread of about 0.4 dB; OTFS N = 8 rises to 13.2 dB at 1% and 21.7 dB at 10%.
 - The guard is expensive on NR numerology: the paper's Q = (l_max+1)(2(α_max+ξν)+1) − 1 zeros each side (eq. 52), with l_max = the NR CP in critical samples (89), gives 179 bins at q = 1 and 539 bins (42% of the symbol) at q = 3. At q = 13, the largest c1 the delay spread allows, no guard fits.
 
 **Decisions (2026-12-08).**
 
 - c1 = **3/(2N)** (q = 3, i.e. α_max + ξν = 1), fixed for every file. This is the usual design-channel value; PAPR does not depend on it, and the cost is the larger pilot guard (539 bins with the NR CP as l_max).
+- Pilot: **off, 1%, 10% of transmitted power**, the same shares as OTFS, with the 539-bin guard (eq. 52 with the NR CP as l_max). A shorter design delay spread would be an arbitrary number; the 42% overhead is a real cost of the guard rule on NR numerology and goes in the sidecar and README. High shares (like the prototype's 75%) are left out: there the drop comes from the pilot carrying the power.
 
 **Notes.**
 
 - Generation: as the prototype, IDAFT DFT-precoded onto the NR OFDM modulator. Per file, state c1, c2 and that the CPP equals the CP.
-- The pilot sweep from item 10 does **not** carry over. For OTFS the pilot sets the PAPR; for AFDM it barely moves it at any realistic share. Sweep the pilot by its power share, and report the share with every pilot file.
+- The pilot is swept by power share, not by power relative to energy-neutral: energy-neutral depends on the guard, which differs between OTFS and AFDM and across N. For OTFS the pilot sets the PAPR; for AFDM it barely moves it. Report the share with every pilot file.
 - The sweep can be small: c1 and c2 do not change PAPR, so fix them (c2 irrational, as Bemani et al. recommend, Sec. VII) and vary modulation and pilot share.
 - Build after item 10 so the scaffolding (sidecar labeling, sweep script shape, target table) is written once.
 - 3GPP: "AFDM based on DFT-s-OFDM" was listed for further consideration at RAN1 #124 (R1-2600999, R1-2601019) and dropped at #124bis in favour of FDSS. There is no AFDM agreement or study-item text, so AFDM has no standard anchor either.
 
 **Open questions.**
 
-- Pilot shares to publish, and whether the q = 3 guard (539 bins, 42% of the symbol, from eq. 52 with the NR CP as l_max) is acceptable or a shorter design delay spread should be assumed.
 - The formulas above were read from the arXiv version (2204.12798) through a summarizing fetch tool; check the equation numbers against the published IEEE TWC paper before citing.
 
 **Done when.** As item 10, with AFDM and OTFS results plotted on shared axes with the 5G CP-OFDM and DFT-s-OFDM baselines.
