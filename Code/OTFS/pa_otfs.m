@@ -96,6 +96,13 @@ for attempt = 1:max_attempts
     end
     matched = true;
     fprintf('Success on attempt %d! Matched PAPR: %.3f dB\n', attempt, current_papr_db);
+    pin = papr_otfs_pilot_pin(loop(1:fit.burstSamples), info, fit.map, seed);
+    if pin.pilotPinned
+        warning('pa_otfs:PilotPinnedPAPR', ...
+            ['The burst maximum lies in a pilot pulse (the pilot alone sets %.2f of the %.2f dB). ' ...
+             'This PAPR is set by the embedded pilot, not by OTFS; the sidecar records pilotPinned.'], ...
+            pin.pilotOnlyPeakDb, current_papr_db);
+    end
 
     out = papr_loop_resample(loop, ex.samples);
     out = out / max(abs(out));
@@ -131,7 +138,8 @@ for attempt = 1:max_attempts
         'targetMedianDb', target_papr_db, 'targetMeanDb', target_mean_papr_db, 'targetStdDb', target_std_papr_db, 'targetTrials', nTarget, ...
         'txFilterPassHz', passHz, 'txFilterStopHz', stopHz, 'txShaping', 'papr_cp_shape+crossfade', ...
         'format', 'float32 interleaved I,Q, peak 1.0', 'seed', seed, ...
-        'seedScheme', 'frame f (0-based): rng(mod(seed*1000003+f, 2^32), ''twister''); papr_otfs_grid');
+        'seedScheme', 'frame f (0-based): rng(mod(seed*1000003+f, 2^32), ''twister''); papr_otfs_grid', ...
+        'pilotPinned', pin.pilotPinned, 'pilotOnlyPeakDb', pin.pilotOnlyPeakDb);
     fid = fopen(fullfile(sigPath, [baseName '.json']), 'w');
     fwrite(fid, jsonencode(side, 'PrettyPrint', true), 'char');
     fclose(fid);

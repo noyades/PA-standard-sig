@@ -18,7 +18,9 @@ function r = validate_otfs_file(binPath)
 %      PAPR_OTFS_GRID, the path the file was made with. Reported: EVM over
 %      the data bins (fail above -60 dB; OTFS here is uncoded, so there is no
 %      CRC to lean on), hard-decision symbol errors (must be 0), the pilot's
-%      position and energy, and the power left in the guard.
+%      position and energy, and the power left in the guard. Whether the
+%      burst peak lies in a pilot pulse (PAPR_OTFS_PILOT_PIN) is recomputed
+%      and must match the sidecar's pilotPinned and pilotOnlyPeakDb.
 %   4. PAPR. Re-measured on the file at the generation rate with the
 %      generator's definition; must equal the sidecar's paprDb within 0.02 dB.
 %
@@ -149,6 +151,22 @@ if r.symbolErrors > 0
 end
 if ~r.pilotFoundOK || (info.pilotShare > 0 && abs(r.pilotEnergyErrDb) > 0.01)
     failures{end+1} = 'pilot';
+end
+
+% Pilot pinning: recomputed on the file, must agree with the sidecar.
+pin = papr_otfs_pilot_pin(yb, info, map, side.seed);
+r.pilotPinned = pin.pilotPinned;
+r.pilotOnlyPeakDb = pin.pilotOnlyPeakDb;
+if ~isfield(side, 'pilotPinned') || ~isfield(side, 'pilotOnlyPeakDb')
+    r.pilotPinOK = false;
+else
+    sidePeak = side.pilotOnlyPeakDb;
+    if isempty(sidePeak), sidePeak = NaN; end          % jsonencode writes NaN as null
+    r.pilotPinOK = isequal(logical(side.pilotPinned), pin.pilotPinned) && ...
+        ((isnan(sidePeak) && isnan(pin.pilotOnlyPeakDb)) || abs(sidePeak - pin.pilotOnlyPeakDb) <= 0.02);
+end
+if ~r.pilotPinOK
+    failures{end+1} = 'pilot-pin';
 end
 
 %% 4. PAPR
