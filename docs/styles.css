@@ -830,6 +830,47 @@ h3 {
   color: #8a4510;
 }
 
+/* Speculative (non-standard) waveforms: shown above the statistics so the
+   label travels with them. */
+.chip-nonstandard {
+  border-color: var(--vt-orange);
+  background: #fff3e6;
+  color: #8a4510;
+  font-weight: 600;
+}
+
+.nonstandard-notice {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--vt-orange);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: #fff8f0;
+}
+
+.nonstandard-notice h4 {
+  margin: 0 0 4px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.92rem;
+  color: #8a4510;
+}
+
+.nonstandard-notice ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: #4a3a30;
+}
+
+.nonstandard-notice li + li {
+  margin-top: 4px;
+}
+
+.nonstandard-notice p {
+  margin: 8px 0 0;
+}
+
 .survey-caveat {
   margin-top: 6px;
   font-style: italic;

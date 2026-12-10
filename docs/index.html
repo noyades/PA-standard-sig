@@ -67,8 +67,18 @@
           </label>
 
           <label data-field="modulation">
-            <span>QAM Order</span>
+            <span>Modulation</span>
             <select id="modulation" name="modulation"></select>
+          </label>
+
+          <label data-field="dopplerBins">
+            <span>Doppler Bins (N)</span>
+            <select id="dopplerBins" name="dopplerBins"></select>
+          </label>
+
+          <label data-field="pilotShare">
+            <span>Embedded Pilot (share of power)</span>
+            <select id="pilotShare" name="pilotShare"></select>
           </label>
 
           <label data-field="rolloff">
@@ -119,8 +129,8 @@
           </fieldset>
 
           <!--
-            Multi-carrier rate is a property of the file (bandwidth x
-            oversampling), so it is shown rather than asked for. Single-carrier
+            Multi-carrier and speculative rates are a property of the file,
+            so they are shown rather than asked for. Single-carrier
             files carry no rate at all, so both boxes below are live and each
             keeps the other in step.
           -->

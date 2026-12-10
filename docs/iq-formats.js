@@ -352,6 +352,9 @@ function exportNotes(context) {
     symbolRateHz,
     occupiedBandwidthHz,
     signalClass,
+    nonStandard,
+    speculativeNotes,
+    catalogBurstPapr,
     rolloff,
     oversampling,
     generatorLabel,
@@ -369,9 +372,18 @@ function exportNotes(context) {
     `Source file in the repository : ${sourceFileName}`,
     `Prepared for                  : ${generatorLabel}`,
     "",
-    "SAMPLE RATE",
-    "",
   ];
+
+  // A speculative waveform says so before anything else, so the label cannot
+  // be lost when the bundle is passed on without the catalogue page.
+  if (nonStandard) {
+    lines.push("NOT A STANDARD WAVEFORM", "");
+    for (const note of speculativeNotes || []) {
+      lines.push(...wrapText(note, 74).map((line) => `  ${line}`), "");
+    }
+  }
+
+  lines.push("SAMPLE RATE", "");
 
   // A raw-only export was never given a rate, so it says so rather than
   // printing "unknown" into a section written as though one were chosen.
@@ -381,6 +393,15 @@ function exportNotes(context) {
       "  no rate of its own. A multi-carrier file plays at its channel bandwidth",
       "  times its oversampling factor; a single-carrier file has no inherent",
       "  rate at all.",
+    );
+  } else if (signalClass === "Speculative") {
+    lines.push(
+      `  ${formatHz(clockHz)}.`,
+      "",
+      "  This rate is a property of the file, not a choice. The waveform was",
+      `  built on 5G NR numerology at ${oversampling} oversampling on a`,
+      `  ${occupiedBandwidthHz ? formatBandwidthHz(occupiedBandwidthHz) : "?"} channel, so playing it at any other rate moves the whole`,
+      "  spectrum and changes the subcarrier spacing it was built for.",
     );
   } else if (signalClass === "MC") {
     lines.push(
@@ -435,6 +456,9 @@ function exportNotes(context) {
   }
   if (catalogDataPapr && catalogDataPapr !== "N/A") {
     lines.push(`  Data-field PAPR : ${catalogDataPapr}`);
+  }
+  if (catalogBurstPapr && catalogBurstPapr !== "N/A") {
+    lines.push(`  Burst PAPR (4x) : ${catalogBurstPapr}`);
   }
   if (catalogMeanPacketPapr && catalogMeanPacketPapr !== "N/A") {
     lines.push(`  Mean packet PAPR: ${catalogMeanPacketPapr}`);
@@ -588,6 +612,22 @@ function scRates({ sampleRateHz, occupiedBandwidthHz, rolloff, oversampling }) {
   }
 
   return null;
+}
+
+// Greedy word wrap for the plain-text export README.
+function wrapText(text, width) {
+  const lines = [];
+  let line = "";
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 function trimZeros(text) {

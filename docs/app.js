@@ -62,6 +62,9 @@ const SC_PLOT_SUFFIXES = [
 const fieldVisibility = {
   MC: ["standard", "mcs", "bandwidth", "memoryLength"],
   SC: ["modulation", "rolloff", "symbols", "paprVariant", "filterType"],
+  // Speculative waveforms (OTFS) have no standard or MCS; their axes are the
+  // NR channel, the number of Doppler bins, the modulation and the pilot share.
+  Speculative: ["bandwidth", "dopplerBins", "modulation", "pilotShare", "memoryLength"],
 };
 
 const formElements = {
@@ -75,6 +78,8 @@ const formElements = {
   rolloff: document.getElementById("rolloff"),
   symbols: document.getElementById("symbols"),
   paprVariant: document.getElementById("paprVariant"),
+  dopplerBins: document.getElementById("dopplerBins"),
+  pilotShare: document.getElementById("pilotShare"),
   targetLength: document.getElementById("targetLength"),
 };
 
@@ -130,6 +135,8 @@ async function initialize() {
   formElements.rolloff.addEventListener("change", refreshResults);
   formElements.symbols.addEventListener("change", refreshResults);
   formElements.paprVariant.addEventListener("change", refreshResults);
+  formElements.dopplerBins.addEventListener("change", refreshResults);
+  formElements.pilotShare.addEventListener("change", refreshResults);
 
   if (downloadZipBtn) {
     downloadZipBtn.addEventListener("click", downloadBundle);
@@ -209,8 +216,8 @@ function selectedGenerator() {
 function resolveRatePlan(entry) {
   if (!entry || typeof IqFormats === "undefined") return null;
 
-  if (entry.signalClass === "MC") {
-    // 5G NR runs at Nfft x SCS x osf, not bandwidth x osf, so its manifest
+  if (entry.signalClass !== "SC") {
+    // 5G NR (and OTFS, built on NR numerology) runs at Nfft x SCS x osf, not bandwidth x osf, so its manifest
     // entries carry the rate explicitly; Wi-Fi entries derive it.
     const sampleRateHz = entry.sampleRateHz || IqFormats.mcSampleRateHz(entry.bandwidth, entry.oversampling);
     if (!sampleRateHz) return null;
@@ -258,7 +265,7 @@ function refreshRateUi() {
 
   if (!isSingleCarrier) {
     exportElements.mcSampleRate.value = plan
-      ? `${IqFormats.formatHz(plan.sampleRateHz)} (bandwidth × oversampling)`
+      ? `${IqFormats.formatHz(plan.sampleRateHz)} (fixed by the file)`
       : "—";
   } else if (plan) {
     // Only the derived box is rewritten, so the number the user typed keeps
@@ -346,6 +353,14 @@ function processManifest(manifestItems) {
       contributor: item.contributor || "RF Engine PA Signal Library",
       // Present only on signals that came in through docs/contribute.html.
       isContributed: Boolean(item.isContributed),
+      // Speculative (non-standard) waveforms. nonStandard drives the banner
+      // that keeps them from being mistaken for a 3GPP or IEEE file.
+      nonStandard: Boolean(item.nonStandard),
+      speculativeNotes: Array.isArray(item.speculativeNotes) ? item.speculativeNotes : [],
+      dopplerBins: item.dopplerBins || "",
+      pilotShare: item.pilotShare || "",
+      burstPapr: item.burstPapr || "N/A",
+      burstPaprTarget: item.burstPaprTarget || "N/A",
       sampleRate: item.sampleRate || "",
       sampleRateHz: Number(item.sampleRateHz) || null,
       codeRate: item.codeRate ?? null,
@@ -454,6 +469,17 @@ function populateDependentSelectors(signalClass) {
     return;
   }
 
+  if (signalClass === "Speculative") {
+    populateSelect(formElements.bandwidth, sortBandwidths(unique(classEntries.map((entry) => entry.bandwidth))));
+    populateSelect(formElements.dopplerBins, unique(classEntries.map((entry) => entry.dopplerBins)));
+    populateSelect(formElements.modulation, sortModulations(unique(classEntries.map((entry) => entry.modulation))));
+    // "No pilot" first, then by share.
+    populateSelect(formElements.pilotShare, [...new Set(classEntries.map((entry) => entry.pilotShare))]
+      .sort((left, right) => (parseFloat(left) || 0) - (parseFloat(right) || 0)));
+    populateSelect(formElements.memoryLength, unique(classEntries.map((entry) => entry.memoryLength)));
+    return;
+  }
+
   populateSelect(formElements.modulation, unique(classEntries.map((entry) => entry.modulation)));
   populateSelect(formElements.rolloff, unique(classEntries.map((entry) => entry.rolloff)));
   // The fallback catalog carries neither field, hence the filter(Boolean).
@@ -463,6 +489,21 @@ function populateDependentSelectors(signalClass) {
       .sort((left, right) => symbolCount(left) - symbolCount(right)),
   );
   populateSelect(formElements.paprVariant, unique(classEntries.map((entry) => entry.paprVariant).filter(Boolean)));
+}
+
+// "100 MHz / 30 kHz SCS": by bandwidth, then spacing.
+function sortBandwidths(labels) {
+  const key = (label) => (label.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  return labels.sort((left, right) => {
+    const [a, b] = [key(left), key(right)];
+    return (a[0] - b[0]) || ((a[1] || 0) - (b[1] || 0));
+  });
+}
+
+// QPSK, 16QAM, 64QAM in order of size rather than alphabetically.
+function sortModulations(labels) {
+  const order = (label) => (/qpsk/i.test(label) ? 4 : parseInt(label, 10) || Infinity);
+  return labels.sort((left, right) => order(left) - order(right));
 }
 
 // "100 symbols" -> 100, "1k symbols" -> 1000, "1M symbols" -> 1e6. A plain
@@ -506,6 +547,16 @@ function refreshResults() {
       );
     }
 
+    if (signalClass === "Speculative") {
+      return (
+        entry.bandwidth === formElements.bandwidth.value &&
+        entry.dopplerBins === formElements.dopplerBins.value &&
+        entry.modulation === formElements.modulation.value &&
+        entry.pilotShare === formElements.pilotShare.value &&
+        entry.memoryLength === formElements.memoryLength.value
+      );
+    }
+
     return (
       entry.modulation === formElements.modulation.value &&
       entry.rolloff === formElements.rolloff.value &&
@@ -521,7 +572,11 @@ function renderResults(matches, signalClass) {
   signalCards.innerHTML = "";
   plotGallery.innerHTML = "";
 
-  resultTitle.textContent = signalClass === "MC" ? "Matching multi-carrier assets" : "Matching single-carrier assets";
+  resultTitle.textContent = {
+    MC: "Matching multi-carrier assets",
+    SC: "Matching single-carrier assets",
+    Speculative: "Matching speculative (non-standard) assets",
+  }[signalClass] || "Matching assets";
   resultCount.textContent = `${matches.length} match${matches.length === 1 ? "" : "es"}`;
   emptyState.hidden = matches.length > 0;
   summaryCard.hidden = matches.length === 0;
@@ -562,6 +617,15 @@ function renderSummary(entry) {
     if (entry.oversampling) chips.push(chip(`Oversampling ${entry.oversampling}`));
     if (entry.sampleRateHz) chips.push(chip(`${IqFormats.formatHz(entry.sampleRateHz)}`));
     if (entry.codeRate) chips.push(chip(`${entry.modulation} R=${Number(entry.codeRate).toFixed(3)}`));
+  } else if (entry.signalClass === "Speculative") {
+    chips.push(`<span class="chip chip-nonstandard" title="No 3GPP or IEEE specification defines this waveform">Non-standard</span>`);
+    if (entry.bandwidth) chips.push(chip(entry.bandwidth));
+    if (entry.dopplerBins) chips.push(chip(`${entry.dopplerBins} Doppler bins`));
+    if (entry.modulation) chips.push(chip(entry.modulation));
+    if (entry.pilotShare) chips.push(chip(entry.pilotShare));
+    if (entry.memoryLength) chips.push(chip(entry.memoryLength));
+    if (entry.oversampling) chips.push(chip(`Oversampling ${entry.oversampling}`));
+    if (entry.sampleRateHz) chips.push(chip(`${IqFormats.formatHz(entry.sampleRateHz)}`));
   } else if (entry.signalClass === "SC") {
     if (entry.modulation) chips.push(chip(entry.modulation));
     if (entry.symbols) chips.push(chip(entry.symbols));
@@ -578,6 +642,11 @@ function renderSummary(entry) {
     const target = entry.dataPaprTarget && entry.dataPaprTarget !== "N/A"
       ? ` (target ${escapeHtml(entry.dataPaprTarget)})` : "";
     chips.push(`<span class="chip chip-metric" title="Peak over mean of the data field alone, at 4x: the value the file was matched to its configuration's mean on">Data-field PAPR: ${escapeHtml(entry.dataPapr)}${target}</span>`);
+  }
+  if (entry.burstPapr && entry.burstPapr !== "N/A") {
+    const target = entry.burstPaprTarget && entry.burstPaprTarget !== "N/A"
+      ? ` (target median ${escapeHtml(entry.burstPaprTarget)})` : "";
+    chips.push(`<span class="chip chip-metric" title="Peak over mean of the whole burst at 4x, idle excluded: the value the file was matched to its configuration's median on">Burst PAPR: ${escapeHtml(entry.burstPapr)}${target}</span>`);
   }
   if (entry.meanPacketPapr && entry.meanPacketPapr !== "N/A") {
     chips.push(`<span class="chip chip-metric">Mean packet PAPR: ${escapeHtml(entry.meanPacketPapr)}</span>`);
@@ -599,12 +668,32 @@ function renderSummary(entry) {
   }
 
   summaryCard.innerHTML = `
-    <h3 style="color: #5c1d2e; font-weight: 700;">${entry.signalClass === "MC" ? "Selected multi-carrier profile" : "Selected single-carrier profile"}</h3>
+    <h3 style="color: #5c1d2e; font-weight: 700;">${{
+      MC: "Selected multi-carrier profile",
+      SC: "Selected single-carrier profile",
+      Speculative: "Selected speculative (non-standard) profile",
+    }[entry.signalClass] || "Selected profile"}</h3>
+    ${renderNonStandardNotice(entry)}
     <div class="summary-meta">${chips.join("")}</div>
     ${noteBanner}
     ${renderFileNotes(entry)}
     ${renderProvenance(entry)}
     ${renderSurveyLink(entry)}
+  `;
+}
+
+// A speculative waveform is shown with a banner above its statistics, so a
+// figure copied from this page cannot lose the fact that no standard defines
+// the waveform or that an embedded pilot may set its PAPR.
+function renderNonStandardNotice(entry) {
+  if (!entry.nonStandard) return "";
+  const items = entry.speculativeNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join("");
+  return `
+    <div class="nonstandard-notice" role="note">
+      <h4>Not a standard waveform</h4>
+      <ul>${items}</ul>
+      <p><a class="action-link" href="${toBlobUrl("Signals/Speculative/OTFS/README.md")}" target="_blank" rel="noreferrer">OTFS README: parameters, validation and references</a></p>
+    </div>
   `;
 }
 
@@ -866,6 +955,9 @@ function addWaveformToZip(zip, options) {
     symbolRateHz: ratePlan ? ratePlan.symbolRateHz : null,
     occupiedBandwidthHz: ratePlan ? ratePlan.occupiedBandwidthHz : null,
     signalClass: activeMatch.signalClass,
+    nonStandard: activeMatch.nonStandard,
+    speculativeNotes: activeMatch.speculativeNotes,
+    catalogBurstPapr: activeMatch.burstPapr,
     rolloff: activeMatch.rolloff,
     oversampling: activeMatch.oversampling,
     generatorLabel: generator.label,
