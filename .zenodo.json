@@ -1,7 +1,7 @@
 {
   "upload_type": "dataset",
   "title": "PA Standard Signal Library",
-  "description": "<p>Standard RF test waveforms for power amplifier (PA) benchmarking, released with the IEEE Solid-State Circuits Magazine article <em>Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking</em>.</p><p>The library holds 5G NR (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be and single-carrier QAM waveforms as headerless interleaved float32 I/Q files, each with its PAPR statistics, together with the MATLAB and Python code that generates and characterizes them. It also holds speculative, non-standard OTFS (orthogonal time frequency space) waveforms built on 5G NR numerology, kept in their own folder and labeled as non-standard, for comparison with the 5G uplink waveforms. A browsable catalog is at <a href=\"https://noyades.github.io/PA-standard-sig/\">noyades.github.io/PA-standard-sig</a>.</p>",
+  "description": "<p>Standard RF test waveforms for power amplifier (PA) benchmarking, released with the IEEE Solid-State Circuits Magazine article <em>Leveling the Peak: Standard Waveforms for Consistent PA Benchmarking</em>.</p><p>The library holds 5G NR (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be and single-carrier QAM waveforms as headerless interleaved float32 I/Q files, each with its PAPR statistics, together with the MATLAB and Python code that generates and characterizes them. It also holds speculative, non-standard OTFS (orthogonal time frequency space) and AFDM (affine frequency division multiplexing) waveforms built on 5G NR numerology, kept in their own folder and labeled as non-standard, for comparison with the 5G uplink waveforms. A browsable catalog is at <a href=\"https://noyades.github.io/PA-standard-sig/\">noyades.github.io/PA-standard-sig</a>.</p>",
   "creators": [
     { "name": "Walling, Jeffrey S.", "affiliation": "Virginia Tech", "orcid": "0000-0003-0863-4182" },
     { "name": "Venturini, Giacomo", "affiliation": "KU Leuven", "orcid": "0009-0000-6707-9225" },
@@ -20,6 +20,7 @@
     "IEEE 802.11",
     "OFDM",
     "OTFS",
+    "AFDM",
     "benchmarking"
   ],
   "related_identifiers": [

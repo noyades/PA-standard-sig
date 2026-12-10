@@ -202,6 +202,19 @@ e.g. otfs_N=8_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
 
 Without a pilot, OTFS is 0.3–1.7 dB below CP-OFDM and well above DFT-s-OFDM. With a pilot, the pilot sets the PAPR: a 10 % pilot puts it 4–14 dB above CP-OFDM. Use the pilot-off files to characterize OTFS, and report the pilot share with any result measured on a pilot file. [Figures/Speculative/OTFS](Figures/Speculative/OTFS) holds a power CCDF and a burst-PAPR density for every channel and modulation, on shared axes with the 5G NR uplink files. The OTFS files are in the [signal browser](https://noyades.github.io/PA-standard-sig/) under the Speculative class, each with a non-standard notice.
 
+### Speculative waveforms (non-standard): AFDM
+
+Affine Frequency Division Multiplexing (AFDM) is the chirp-based alternative to OTFS for high-mobility links (A. Bemani, N. Ksairi, and M. Kountouris, "Affine frequency division multiplexing for next generation wireless communications," *IEEE Trans. Wireless Commun.*, vol. 22, no. 11, pp. 8214–8229, 2023, doi: [10.1109/TWC.2023.3260906](https://doi.org/10.1109/TWC.2023.3260906)). **No standard defines AFDM**, so, like OTFS, these files are kept in [Signals/Speculative/AFDM](Signals/Speculative/AFDM), every sidecar is marked `"nonStandard": true`, and every parameter is stated in [the AFDM README](Signals/Speculative/AFDM/README.md).
+
+The 81 files cover the nine 5G NR channels × QPSK, 16QAM, 64QAM × an embedded pilot at 0, 1 % or 10 % of transmitted power, with one AFDM symbol per NR symbol and c<sub>1</sub> = 3/(2N), c<sub>2</sub> = √2/N. They run through the same 5G pipeline as the OTFS files:
+
+```
+afdm_mod=<mod>_pilot=<percent>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<rate>MSps_<size>MB.bin
+e.g. afdm_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
+```
+
+Without a pilot, AFDM has the PAPR of CP-OFDM: within −0.04 to +0.08 dB of the 5G CP-OFDM uplink data field at every channel and modulation, 0.5–1.0 dB above OTFS at N = 8. Unlike OTFS, the pilot does not set the PAPR: it becomes a constant-envelope chirp in time and lowers PAPR by up to 0.2 dB. [Figures/Speculative/AFDM](Figures/Speculative/AFDM) holds a power CCDF and a burst-PAPR density for every channel and modulation, with AFDM at each pilot share, the 5G NR uplink files and OTFS on shared axes. The AFDM files are not yet in the signal browser.
+
 ## PAPR Statistics
 
 Rigorous PAPR distribution statistics are collected and provided on a per-signal-type basis. These statistics are intended to support:
@@ -368,6 +381,22 @@ All 324 files passed ([validate_otfs.csv](Signals/Speculative/OTFS/validate_otfs
 
 To repeat it: `matlab -batch "addpath('Code/OTFS'); validate_otfs"`.
 
+**AFDM (non-standard)** ([validate_afdm.m](Code/AFDM/validate_afdm.m), [validate_afdm_file.m](Code/AFDM/validate_afdm_file.m)). The same checks as OTFS, with a DAFT-domain receiver: integrity, peak location and spectrum, then the data compared with the symbols regenerated from the sidecar seed, the pilot's position and energy, and the PAPR. As for OTFS, it checks the files against the library's own AFDM definition, not an independent implementation. The full list is in [the AFDM README](Signals/Speculative/AFDM/README.md#validation).
+
+All 81 files passed ([validate_afdm.csv](Signals/Speculative/AFDM/validate_afdm.csv)):
+
+| Check | Worst case |
+| --- | --- |
+| Hard-decision symbol errors | 0 of 10,623,672 |
+| Data EVM against the regenerated symbols | −95.7 dB (5 MHz); −104 to −137 dB at wider channels |
+| Pilot position and energy, guard empty | all pass |
+| File PAPR against its target median, at 4× | 0.050 dB |
+| Peak location (`freePeakOverDb`) | −0.19 dB |
+| Power beyond the channel edge | −153.6 dBc |
+| Declared sample rate error | 0 ppm |
+
+To repeat it: `matlab -batch "addpath('Code/AFDM'); validate_afdm"`.
+
 ## Requirements
 
 Nothing is required to *use* the waveforms: the files under [Signals](Signals) are plain interleaved binary I/Q and can be loaded by a signal generator or any language.
@@ -378,7 +407,7 @@ The generation and analysis scripts under [Code](Code) are MATLAB, and they do d
 | --- | --- | --- |
 | MATLAB | Required | Everything. Developed and tested on R2023b. |
 | WLAN Toolbox | Required | All WiFi waveform generation and measurement: `wlanWaveformGenerator`, the `wlanHTConfig` / `wlanVHTConfig` / `wlanHESUConfig` / `wlanEHTMUConfig` objects, `wlanFieldIndices`, `wlanSampleRate`, and the HT/VHT receiver chain (`wlanPacketDetect`, `wlanCoarseCFOEstimate`, `wlan*LTFChannelEstimate`, `wlan*DataRecover`). |
-| 5G Toolbox | Required for 5G NR and OTFS | 5G NR waveform generation and decoding, and the NR numerology the OTFS files are built on (`nrCarrierConfig`, `nrOFDMInfo`). |
+| 5G Toolbox | Required for 5G NR, OTFS and AFDM | 5G NR waveform generation and decoding, and the NR numerology the OTFS and AFDM files are built on (`nrCarrierConfig`, `nrOFDMInfo`). |
 | Communications Toolbox | Required | `comm.EVM` in the HT/VHT receiver verification, and a prerequisite of WLAN Toolbox. |
 | DSP System Toolbox | Required | `dsp.FIRRateConverter` in the HT/VHT receiver resampling, and a prerequisite of WLAN Toolbox. |
 | Signal Processing Toolbox | Required | Not called directly, but a prerequisite of the DSP System and Communications toolboxes. |
@@ -398,7 +427,7 @@ Run `ver` in MATLAB to list the toolboxes installed on your machine.
 
 ## Current Coverage
 
-The repository currently includes 2,468 waveforms (about 14 GB):
+The repository currently includes 2,549 waveforms (about 14 GB):
 
 | Family | Waveforms | Coverage |
 | --- | --- | --- |
@@ -411,6 +440,7 @@ The repository currently includes 2,468 waveforms (about 14 GB):
 | WiFi 7 (802.11be, EHT) | 140 | MCS 0–13, 20–320 MHz |
 | Single-carrier QAM | 250 | 16- to 4096-QAM, roll-off 0.05–0.45, 100 to 1M symbols |
 | OTFS (non-standard) | 324 | N = 4–32, QPSK/16QAM/64QAM, pilot 0/1/10 %, the nine 5G NR channels; see [Speculative waveforms](#speculative-waveforms-non-standard-otfs) |
+| AFDM (non-standard) | 81 | QPSK/16QAM/64QAM, pilot 0/1/10 %, the nine 5G NR channels; see [Speculative waveforms](#speculative-waveforms-non-standard-afdm) |
 
 Each WiFi 5 file is a real VHT packet, including at MCS 0–7 and 20/40 MHz. Its data field has the same PAPR statistics as the matching WiFi 4 file, but its preamble differs (VHT-SIG-A rather than HT-SIG), so an 802.11ac analyzer needs the WiFi 5 file.
 

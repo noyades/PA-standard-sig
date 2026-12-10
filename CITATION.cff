@@ -14,8 +14,8 @@ abstract: >-
   (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be, and
   single-carrier QAM, with per-signal PAPR statistics and the MATLAB and
   Python code that generates and characterizes them. Also includes
-  speculative, non-standard OTFS waveforms on 5G NR numerology, labeled
-  as non-standard, for comparison with the 5G uplink waveforms.
+  speculative, non-standard OTFS and AFDM waveforms on 5G NR numerology,
+  labeled as non-standard, for comparison with the 5G uplink waveforms.
 authors:
   - given-names: Jeffrey S.
     family-names: Walling
@@ -52,6 +52,7 @@ keywords:
   - IEEE 802.11
   - OFDM
   - OTFS
+  - AFDM
   - benchmarking
 preferred-citation:
   type: article
