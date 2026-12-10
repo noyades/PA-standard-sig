@@ -12,7 +12,7 @@ A community-oriented library of standard RF test signals for vector signal gener
 
 **[Open the Signal Browser → noyades.github.io/PA-standard-sig](https://noyades.github.io/PA-standard-sig/)**
 
-The quickest way to find a waveform is the signal browser. Filter the library, then download the file you need along with the sample rate it must be played at. You do not need to clone the repository, which is about 13 GB.
+The quickest way to find a waveform is the signal browser. Filter the library, then download the file you need along with the sample rate it must be played at. You do not need to clone the repository, which is about 14 GB.
 
 - Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
 - Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
@@ -188,6 +188,19 @@ Each SC file is one period of a seamless loop. [pa_sc_loop.m](Code/SC/pa_sc_loop
 
 SC files have no fixed sample rate; the symbol rate is the generator's sample rate divided by `osf`. The `_properties.csv`, `_properties.mat` and `_constellation.png` files beside each waveform share its name. Files published before October 2026 were named `<order>-QAM_PAPR_{average,max}.bin`; [sc_rename_map.csv](Signals/Single%20Carrier/sc_rename_map.csv) maps every old path to its new one.
 
+### Speculative waveforms (non-standard): OTFS
+
+Orthogonal Time Frequency Space (OTFS) is a 6G candidate for high-mobility links. Its PAPR grows with the number of Doppler bins rather than the number of subcarriers (G. D. Surabhi, R. M. Augustine, and A. Chockalingam, "Peak-to-average power ratio of OTFS modulation," *IEEE Commun. Lett.*, vol. 23, no. 6, pp. 999–1002, 2019, doi: [10.1109/LCOMM.2019.2914042](https://doi.org/10.1109/LCOMM.2019.2914042)). **No standard defines OTFS**, so these files are kept apart from the 3GPP and IEEE families, in [Signals/Speculative/OTFS](Signals/Speculative/OTFS), and every sidecar is marked `"nonStandard": true`. Every parameter is the library's choice and is stated in [the OTFS README](Signals/Speculative/OTFS/README.md), which also gives the references.
+
+The 324 files cover the nine 5G NR channels × N = 4, 8, 16, 32 Doppler bins × QPSK, 16QAM, 64QAM × an embedded pilot at 0, 1 % or 10 % of transmitted power. They are built on NR numerology and run through the 5G pipeline unchanged, so each lines up against the 5G CP-OFDM and DFT-s-OFDM files of the same channel:
+
+```
+otfs_N=<N>_mod=<mod>_pilot=<percent>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<rate>MSps_<size>MB.bin
+e.g. otfs_N=8_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
+```
+
+Without a pilot, OTFS is 0.3–1.7 dB below CP-OFDM and well above DFT-s-OFDM. With a pilot, the pilot sets the PAPR: a 10 % pilot puts it 4–14 dB above CP-OFDM. Use the pilot-off files to characterize OTFS, and report the pilot share with any result measured on a pilot file. [Figures/Speculative/OTFS](Figures/Speculative/OTFS) holds a power CCDF and a burst-PAPR density for every channel and modulation, on shared axes with the 5G NR uplink files. The OTFS files are not yet in the signal browser.
+
 ## PAPR Statistics
 
 Rigorous PAPR distribution statistics are collected and provided on a per-signal-type basis. These statistics are intended to support:
@@ -338,6 +351,22 @@ These are 35 dB or more below the 802.11 transmitter EVM limit at every MCS (−
 
 To repeat it: `matlab -batch "addpath('Code/SC'); pa_sc_loop('Stage', 'files')"` regenerates every file from its fixed seed and re-checks it.
 
+**OTFS (non-standard)** ([validate_otfs.m](Code/OTFS/validate_otfs.m), [validate_otfs_file.m](Code/OTFS/validate_otfs_file.m)). No standard OTFS receiver exists, so each file is checked against the library's own OTFS definition, not an independent implementation. This is weaker than the 5G NR and WiFi validation. The checks are integrity, peak location and spectrum as for 5G NR, then a data-aided delay-Doppler receiver compared with the grids regenerated from the sidecar seed, the pilot's position and energy, and the PAPR. The files carry no coding or CRC, so there is no checksum to confirm a decode. The full list is in [the OTFS README](Signals/Speculative/OTFS/README.md#validation).
+
+All 324 files passed ([validate_otfs.csv](Signals/Speculative/OTFS/validate_otfs.csv)):
+
+| Check | Worst case |
+| --- | --- |
+| Hard-decision symbol errors | 0 of 53,310,018 |
+| Data EVM against the regenerated grids | −128.7 dB (5 MHz); −136 to −153 dB at wider channels |
+| Pilot position and energy, guard empty | all pass |
+| File PAPR against its target median, at 4× | 0.050 dB |
+| Peak location (`freePeakOverDb`) | +0.069 dB (one file); −0.03 dB or below in the other 323 |
+| Power beyond the channel edge | −153.6 dBc |
+| Declared sample rate error | 0 ppm |
+
+To repeat it: `matlab -batch "addpath('Code/OTFS'); validate_otfs"`.
+
 ## Requirements
 
 Nothing is required to *use* the waveforms: the files under [Signals](Signals) are plain interleaved binary I/Q and can be loaded by a signal generator or any language.
@@ -348,6 +377,7 @@ The generation and analysis scripts under [Code](Code) are MATLAB, and they do d
 | --- | --- | --- |
 | MATLAB | Required | Everything. Developed and tested on R2023b. |
 | WLAN Toolbox | Required | All WiFi waveform generation and measurement: `wlanWaveformGenerator`, the `wlanHTConfig` / `wlanVHTConfig` / `wlanHESUConfig` / `wlanEHTMUConfig` objects, `wlanFieldIndices`, `wlanSampleRate`, and the HT/VHT receiver chain (`wlanPacketDetect`, `wlanCoarseCFOEstimate`, `wlan*LTFChannelEstimate`, `wlan*DataRecover`). |
+| 5G Toolbox | Required for 5G NR and OTFS | 5G NR waveform generation and decoding, and the NR numerology the OTFS files are built on (`nrCarrierConfig`, `nrOFDMInfo`). |
 | Communications Toolbox | Required | `comm.EVM` in the HT/VHT receiver verification, and a prerequisite of WLAN Toolbox. |
 | DSP System Toolbox | Required | `dsp.FIRRateConverter` in the HT/VHT receiver resampling, and a prerequisite of WLAN Toolbox. |
 | Signal Processing Toolbox | Required | Not called directly, but a prerequisite of the DSP System and Communications toolboxes. |
@@ -367,7 +397,7 @@ Run `ver` in MATLAB to list the toolboxes installed on your machine.
 
 ## Current Coverage
 
-The repository currently includes 2,144 waveforms (about 13 GB):
+The repository currently includes 2,468 waveforms (about 14 GB):
 
 | Family | Waveforms | Coverage |
 | --- | --- | --- |
@@ -379,6 +409,7 @@ The repository currently includes 2,144 waveforms (about 13 GB):
 | WiFi 6 (802.11ax, HE) | 96 | MCS 0–11, 20–160 MHz |
 | WiFi 7 (802.11be, EHT) | 140 | MCS 0–13, 20–320 MHz |
 | Single-carrier QAM | 250 | 16- to 4096-QAM, roll-off 0.05–0.45, 100 to 1M symbols |
+| OTFS (non-standard) | 324 | N = 4–32, QPSK/16QAM/64QAM, pilot 0/1/10 %, the nine 5G NR channels; see [Speculative waveforms](#speculative-waveforms-non-standard-otfs) |
 
 Each WiFi 5 file is a real VHT packet, including at MCS 0–7 and 20/40 MHz. Its data field has the same PAPR statistics as the matching WiFi 4 file, but its preamble differs (VHT-SIG-A rather than HT-SIG), so an 802.11ac analyzer needs the WiFi 5 file.
 

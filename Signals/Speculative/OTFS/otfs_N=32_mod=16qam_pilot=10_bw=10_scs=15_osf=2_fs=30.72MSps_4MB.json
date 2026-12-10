@@ -1,0 +1,63 @@
+{
+  "standard": "OTFS (non-standard)",
+  "nonStandard": true,
+  "waveform": "otfs",
+  "frequencyRange": "FR1",
+  "bandwidthMHz": 10,
+  "scsKHz": 15,
+  "numRB": 52,
+  "delayBinsM": 624,
+  "dopplerBinsN": 32,
+  "modulation": "16QAM",
+  "pulse": "rectangular",
+  "prefix": "one cyclic prefix per frame (sum of the N NR CPs)",
+  "interpolation": "frame body band-limited as one period from the critical-rate frame",
+  "pilotShare": 0.1,
+  "pilotIndex1Based": [
+    313,
+    17
+  ],
+  "pilotEnergy": 2169.2222222222222,
+  "guardDelayBins": [
+    -44,
+    44
+  ],
+  "guardDopplerBins": [
+    -2,
+    2
+  ],
+  "guardBins": 445,
+  "oversampling": 2,
+  "sampleRateHz": 3.072E+7,
+  "generationOversampling": 4,
+  "generationRateHz": 6.144E+7,
+  "nfftAtGenerationRate": 4096,
+  "frames": 7,
+  "frameCpSamplesAtGenerationRate": [
+    9376,
+    9376,
+    9344,
+    9376,
+    9344,
+    9376,
+    9344
+  ],
+  "burstSamples": 983040,
+  "padSamples": 65536,
+  "exportSamples": 524288,
+  "airtimeUs": 16000,
+  "measureMode": "full",
+  "paprDb": 19.5419903522411,
+  "targetMedianDb": 19.5537600155946,
+  "targetMeanDb": 19.5749053157351,
+  "targetStdDb": 0.21338489529935,
+  "targetTrials": 300,
+  "txFilterPassHz": 4.6875E+6,
+  "txFilterStopHz": 5.0E+6,
+  "txShaping": "papr_cp_shape+crossfade",
+  "format": "float32 interleaved I,Q, peak 1.0",
+  "seed": 638483,
+  "seedScheme": "frame f (0-based): rng(mod(seed*1000003+f, 2^32), 'twister'); papr_otfs_grid",
+  "pilotPinned": true,
+  "pilotOnlyPeakDb": 17.94305868152151
+}

@@ -17,7 +17,7 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (UI fixed; CI check open) |
 | 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
-| 10 | Speculative OTFS signals | Speculative waveforms | — (5G targets complete; prototype done, grid decided) |
+| 10 | Speculative OTFS signals | Speculative waveforms | — (done 2026-12-09) |
 | 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding; prototype done, grid decided) |
 
 ---
@@ -261,6 +261,8 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 - Reference anchor: no 3GPP numerology exists (RAN1 #124–#126 chair notes do not mention OTFS; #124 briefly listed "AFDM based on DFT-s-OFDM", not OTFS, and dropped it at #124bis; see item 11). Citable candidates are Raviteja et al. (M = 512, N = 128, Δf = 15 kHz, fc = 4 GHz; low-latency case M = 128, N = 16) and the NR-aligned preprint "Zak-OTFS over CP-OFDM" (arXiv:2508.03906, M = 48 at 15/30 kHz, not peer reviewed). Values were read from arXiv / author preprints; check them against the published IEEE versions before citing.
 
 **Done when.** A target table and a set of exported files exist for the agreed grid, each labeled non-standard, with PDF/CCDF figures directly comparable to the 5G results.
+
+**Status (2026-12-09): done.** 324 files in `Signals/Speculative/OTFS/` (all pass `validate_otfs`), targets in `Code/OTFS/papr_otfs_targets.csv`, 27 CCDF/PDF figures in `Figures/Speculative/OTFS/`, README in `Signals/Speculative/OTFS/README.md`. Raviteja and Surabhi references checked against the published IEEE versions; the arXiv numerology is not cited.
 
 ### 11. Speculative AFDM signals
 
