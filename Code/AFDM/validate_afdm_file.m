@@ -117,8 +117,9 @@ r.symbolErrors = sum(hard ~= sent);
 r.numSymbols = numel(sent);
 if info.pilotShare > 0
     a = abs(rxs);
-    [~, imax] = max(a, [], 1);
-    r.pilotFoundOK = all(imax == info.pilotIndex);
+    % At low pilot shares the pilot can be weaker than a 16/64-QAM corner
+    % point, so find it by magnitude at its index, not as the strongest bin.
+    r.pilotFoundOK = all(abs(20*log10(a(info.pilotIndex, :) / sqrt(info.pilotEnergy))) < 0.1);
     r.pilotEnergyErrDb = 10*log10(mean(a(info.pilotIndex, :).^2) / info.pilotEnergy);
     guard = setdiff(info.guardIndex, info.pilotIndex);
     r.guardDb = 10*log10(mean(a(guard, :).^2, 'all'));      % relative to a unit-power data bin

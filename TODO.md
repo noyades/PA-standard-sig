@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day. Item 10 was completed on 2026-12-09 and item 11 on 2026-12-10.
 
 ## Summary
 
@@ -18,7 +18,7 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
 | 10 | Speculative OTFS signals | Speculative waveforms | — (done 2026-12-09) |
-| 11 | Speculative AFDM signals | Speculative waveforms | 10 (shared scaffolding; prototype done, grid decided) |
+| 11 | Speculative AFDM signals | Speculative waveforms | — (done 2026-12-10) |
 
 ---
 
@@ -295,5 +295,12 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 **Open questions.**
 
 - The formulas above were read from the arXiv version (2204.12798) through a summarizing fetch tool; check the equation numbers against the published IEEE TWC paper before citing.
+
+**Done (2026-12-10).** 81 files in [Signals/Speculative/AFDM](Signals/Speculative/AFDM) (nine NR channels × QPSK / 16QAM / 64QAM × pilot off, 1%, 10%), matched to the median of [papr_afdm_targets.csv](Code/AFDM/papr_afdm_targets.csv); all 81 pass `validate_afdm`. README, figures with AFDM, OTFS N = 8 and the 5G uplink baselines on shared axes ([Figures/Speculative/AFDM](Figures/Speculative/AFDM)), and metadata updated.
+
+- Without a pilot AFDM equals the 5G CP-OFDM uplink data field (−0.04 to +0.08 dB, mean +0.015 dB), 0.5–1.0 dB above OTFS N = 8. The pilot lowers PAPR by up to 0.2 dB and pins none of the 81 files.
+- The committed guard is 545 bins at 20 MHz / 15 kHz, not 539: l_max is the NR CP rounded up to whole critical samples, as for OTFS (42–46% of the symbol across channels).
+- Two validation fixes. `pa_afdm` now rejects a burst whose peak lies in a shaping region (two first-batch files had it 0.14 and 0.46 dB above the data peak; AFDM has a prefix per symbol, so many more shaping regions than OTFS). `validate_afdm_file` finds the pilot by its magnitude at its bin: at 1% on 5 MHz the pilot (1.65× a data symbol's energy) is weaker than a 16/64QAM corner point, so the strongest-bin test failed on correct files.
+- Still open: the equation numbers in the notes above against the published IEEE TWC paper; the README cites the paper without them.
 
 **Done when.** As item 10, with AFDM and OTFS results plotted on shared axes with the 5G CP-OFDM and DFT-s-OFDM baselines.

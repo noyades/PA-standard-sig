@@ -94,6 +94,14 @@ for attempt = 1:max_attempts
     if abs(current_papr_db - target_papr_db) > tolerance_db
         continue;
     end
+    % The peak must sit in data samples, not in the shaped half-CPs: the
+    % validator allows 0.1 dB at the export rate, so hold 0.05 dB here.
+    freePeakOverDb = 20*log10(max(abs(loop(free))) / max(abs(loop(~free))));
+    if freePeakOverDb > 0.05
+        fprintf('Attempt %d: PAPR matched but the peak is in shaped samples (+%.3f dB); retrying.\n', ...
+            attempt, freePeakOverDb);
+        continue;
+    end
     matched = true;
     fprintf('Success on attempt %d! Matched PAPR: %.3f dB\n', attempt, current_papr_db);
     pin = papr_afdm_pilot_pin(loop(1:fit.burstSamples), info, fit.map, seed);
