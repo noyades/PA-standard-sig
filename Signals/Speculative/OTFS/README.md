@@ -8,8 +8,10 @@ sidecar. Every sidecar carries `"standard": "OTFS (non-standard)"` and
 `"nonStandard": true`. Quote these files as "OTFS on NR numerology, PA
 Standard Signal Library", never as an OTFS standard waveform.
 
-The files are in this folder. They are not yet in the
-[signal browser](https://noyades.github.io/PA-standard-sig/).
+The files are in this folder and in the
+[signal browser](https://noyades.github.io/PA-standard-sig/) under the
+Speculative class, where every file is shown with a non-standard notice and,
+for pilot files, a note on whether the pilot sets its PAPR.
 
 ## Why OTFS
 

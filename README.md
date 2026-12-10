@@ -16,6 +16,7 @@ The quickest way to find a waveform is the signal browser. Filter the library, t
 
 - Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
 - Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
+- Speculative (non-standard) OTFS selections using channel, Doppler bins N, modulation, and pilot share, each shown with a non-standard notice (see [Speculative waveforms](#speculative-waveforms-non-standard-otfs))
 - Direct links to downloadable signal files, with the sample rate each file must be played at
 - Inline previews of associated plots when present
 - Per-file PAPR statistics and demodulation notes (see [What the browser reports per file](#what-the-browser-reports-per-file))
@@ -199,7 +200,7 @@ otfs_N=<N>_mod=<mod>_pilot=<percent>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<r
 e.g. otfs_N=8_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
 ```
 
-Without a pilot, OTFS is 0.3–1.7 dB below CP-OFDM and well above DFT-s-OFDM. With a pilot, the pilot sets the PAPR: a 10 % pilot puts it 4–14 dB above CP-OFDM. Use the pilot-off files to characterize OTFS, and report the pilot share with any result measured on a pilot file. [Figures/Speculative/OTFS](Figures/Speculative/OTFS) holds a power CCDF and a burst-PAPR density for every channel and modulation, on shared axes with the 5G NR uplink files. The OTFS files are not yet in the signal browser.
+Without a pilot, OTFS is 0.3–1.7 dB below CP-OFDM and well above DFT-s-OFDM. With a pilot, the pilot sets the PAPR: a 10 % pilot puts it 4–14 dB above CP-OFDM. Use the pilot-off files to characterize OTFS, and report the pilot share with any result measured on a pilot file. [Figures/Speculative/OTFS](Figures/Speculative/OTFS) holds a power CCDF and a burst-PAPR density for every channel and modulation, on shared axes with the 5G NR uplink files. The OTFS files are in the [signal browser](https://noyades.github.io/PA-standard-sig/) under the Speculative class, each with a non-standard notice.
 
 ## PAPR Statistics
 

@@ -436,6 +436,134 @@ def index_nr():
     return entries
 
 
+OTFS_SIGNAL_ROOT = os.path.join("Signals", "Speculative", "OTFS")
+OTFS_FIGURE_ROOT = os.path.join("Figures", "Speculative", "OTFS")
+
+# otfs_N=8_mod=qpsk_pilot=10_bw=100_scs=30_osf=2_fs=245.76MSps_4MB.bin
+# pilot is the pilot's share of transmitted power in percent.
+OTFS_SIGNAL_RE = re.compile(
+    r"^otfs_N=(?P<n>\d+)_mod=(?P<mod>qpsk|16qam|64qam)_pilot=(?P<pilot>\d+(?:\.\d+)?)"
+    r"_bw=(?P<bw>\d+)_scs=(?P<scs>\d+)_osf=(?P<osf>\d+(?:\.\d+)?)"
+    r"_fs=(?P<fs>\d+(?:\.\d+)?)MSps_(?P<mem>\d+MB)\.bin$", re.I)
+OTFS_FIGURE_RE = re.compile(
+    r"^otfs_PAPR_mod=(?P<mod>qpsk|16qam|64qam)_bw=(?P<bw>\d+)_scs=(?P<scs>\d+)$", re.I)
+OTFS_README = "Signals/Speculative/OTFS/README.md"
+
+OTFS_NOTE_NON_STANDARD = (
+    "OTFS is not a standard. No 3GPP or IEEE specification defines it, so every "
+    "parameter of this file (delay-Doppler grid on 5G NR numerology, rectangular "
+    "pulse, one cyclic prefix per frame, embedded pilot and guard) is this "
+    f"library's choice, stated in {OTFS_README}. Do not report it as a 3GPP or "
+    "IEEE waveform.")
+OTFS_NOTE_RECEIVER = (
+    "No standard OTFS receiver exists. Demodulate with the definition in "
+    f"{OTFS_README} (an SFFT of the NR OFDM grid, one cyclic prefix per frame) "
+    "and the seed in the .json sidecar. The file carries no channel coding or "
+    "CRC, so there is no checksum to confirm a decode.")
+
+
+def otfs_pilot_label(share_pct):
+    return "No pilot" if float(share_pct) == 0 else f"{float(share_pct):g} % pilot"
+
+
+def otfs_pilot_note(share_pct, side):
+    """What the embedded pilot does to this file's PAPR, from the sidecar's
+    pilotPinned / pilotOnlyPeakDb (Code/OTFS/papr_otfs_pilot_pin.m)."""
+    if float(share_pct) == 0:
+        return ("This file has no pilot: its PAPR is that of OTFS data alone. "
+                "Use the pilot-off files to characterize OTFS itself.")
+    peak = side.get("pilotOnlyPeakDb")
+    share = f"{float(share_pct):g} %"
+    peak_txt = (f" The pilot pulse alone reaches {float(peak):.1f} dB above the "
+                "file's mean power." if peak is not None else "")
+    if side.get("pilotPinned"):
+        return (f"The embedded pilot ({share} of transmitted power) sets this file's "
+                f"PAPR: the peak falls on the pilot pulse, not on the OTFS data.{peak_txt} "
+                "Report the pilot share with any result measured on this file.")
+    return (f"The embedded pilot carries {share} of transmitted power, but this file's "
+            f"peak falls on the OTFS data, not on the pilot.{peak_txt} Report the "
+            "pilot share with any result measured on this file.")
+
+
+def index_otfs():
+    """Catalog entries for the speculative OTFS files written by
+    Code/OTFS/pa_otfs.m. They form their own signal class so the browser
+    never lists them beside a 3GPP or IEEE waveform, and every entry carries
+    nonStandard and a note saying so."""
+    figures = {}
+    if os.path.isdir(OTFS_FIGURE_ROOT):
+        for file in sorted(os.listdir(OTFS_FIGURE_ROOT)):
+            stem, ext = os.path.splitext(file)
+            match = OTFS_FIGURE_RE.match(stem)
+            if not match or ext.lower() not in FIGURE_EXTENSIONS:
+                continue
+            g = match.groupdict()
+            figures[(g["mod"].lower(), g["bw"], g["scs"])] = {
+                "name": "Power CCDF and burst-PAPR PDF against 5G NR uplink "
+                        "(all N and pilot shares for this channel and modulation)",
+                "path": os.path.join(OTFS_FIGURE_ROOT, file).replace("\\", "/"),
+            }
+
+    entries = []
+    if not os.path.isdir(OTFS_SIGNAL_ROOT):
+        return entries
+    for file in sorted(os.listdir(OTFS_SIGNAL_ROOT)):
+        match = OTFS_SIGNAL_RE.match(file)
+        if not match:
+            if file.endswith(".bin"):
+                print(f"WARNING: {file} does not follow the OTFS naming convention; "
+                      f"it will not be published.")
+            continue
+        g = match.groupdict()
+        repo_path = os.path.join(OTFS_SIGNAL_ROOT, file).replace("\\", "/")
+        try:
+            with open(os.path.splitext(repo_path)[0] + ".json", encoding="utf-8") as handle:
+                side = json.load(handle)
+        except (OSError, ValueError):
+            print(f"WARNING: {repo_path} has no readable sidecar; it will not be published.")
+            continue
+        if not side.get("nonStandard"):
+            print(f"WARNING: {repo_path} sidecar is not marked nonStandard; it will not be published.")
+            continue
+
+        papr_info, papr_notes = papr_fields(repo_path)
+        bandwidth = nr_bandwidth(g["bw"], g["scs"])
+        mem_label = g["mem"].replace("MB", " MB")
+        modulation = side.get("modulation") or g["mod"].upper()
+        pilot_label = otfs_pilot_label(g["pilot"])
+        entry = {
+            "id": f"spec-otfs-n{g['n']}-{g['mod'].lower()}-p{g['pilot']}-{g['bw']}-{g['scs']}-{g['mem']}",
+            "signalClass": "Speculative",
+            "signalFamily": "OTFS (non-standard)",
+            "standard": "OTFS (non-standard)",
+            "nonStandard": True,
+            "dopplerBins": f"N = {g['n']}",
+            "modulation": modulation,
+            "pilotShare": pilot_label,
+            "pilotPinned": bool(side.get("pilotPinned")),
+            "bandwidth": bandwidth,
+            "memoryLength": mem_label,
+            "oversampling": f"{g['osf']}x",
+            "sampleRateHz": side.get("sampleRateHz") or float(g["fs"]) * 1e6,
+            **papr_info,
+            "data_file": repo_path,
+            "name": f"OTFS (non-standard) N={g['n']} {modulation} {pilot_label} "
+                    f"{g['bw']}MHz {g['scs']}kHz {mem_label}",
+            "figures": [figures[k] for k in [(g["mod"].lower(), g["bw"], g["scs"])] if k in figures],
+            "isAlias": False,
+            "speculativeNotes": [OTFS_NOTE_NON_STANDARD, otfs_pilot_note(g["pilot"], side)],
+            "notes": [OTFS_NOTE_RECEIVER, *papr_notes],
+        }
+        # The burst PAPR each file was matched on (at 4x, idle excluded) and
+        # the median it was matched to.
+        if side.get("paprDb") is not None:
+            entry["burstPapr"] = f"{round(float(side['paprDb']), 2)} dB"
+        if side.get("targetMedianDb") is not None:
+            entry["burstPaprTarget"] = f"{round(float(side['targetMedianDb']), 2)} dB"
+        entries.append(entry)
+    return entries
+
+
 def build_manifest():
     manifest = []
     os.makedirs("docs", exist_ok=True)
@@ -707,6 +835,10 @@ def build_manifest():
     nr_entries = index_nr()
     print(f"Added {len(nr_entries)} 5G NR signal entries from {NR_SIGNAL_ROOT}.")
     manifest.extend(nr_entries)
+
+    otfs_entries = index_otfs()
+    print(f"Added {len(otfs_entries)} speculative OTFS entries from {OTFS_SIGNAL_ROOT}.")
+    manifest.extend(otfs_entries)
 
     contributed = index_contributed()
     if contributed:
