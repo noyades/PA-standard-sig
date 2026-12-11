@@ -8,8 +8,11 @@ sidecar. Every sidecar carries `"standard": "AFDM (non-standard)"` and
 `"nonStandard": true`. Quote these files as "AFDM on NR numerology, PA
 Standard Signal Library", never as an AFDM standard waveform.
 
-The files are in this folder. They are not yet in the
-[signal browser](https://noyades.github.io/PA-standard-sig/).
+The files are in this folder and in the
+[signal browser](https://noyades.github.io/PA-standard-sig/) under the
+Speculative class, beside OTFS, where every file is shown with a
+non-standard notice and, for pilot files, a note on what the pilot does to
+its PAPR.
 
 ## Why AFDM
 

@@ -16,7 +16,7 @@ The quickest way to find a waveform is the signal browser. Filter the library, t
 
 - Multi-carrier WiFi and 5G NR selections using standard (including 5G downlink, CP-OFDM uplink and DFT-s-OFDM uplink), MCS, bandwidth (with subcarrier spacing for 5G), and file size
 - Single-carrier QAM selections using modulation order, roll-off, sequence length, and PAPR variant (average or max)
-- Speculative (non-standard) OTFS selections using channel, Doppler bins N, modulation, and pilot share, each shown with a non-standard notice (see [Speculative waveforms](#speculative-waveforms-non-standard-otfs))
+- Speculative (non-standard) OTFS and AFDM selections using channel, Doppler bins N (OTFS), modulation, and pilot share, each shown with a non-standard notice (see [Speculative waveforms: OTFS](#speculative-waveforms-non-standard-otfs) and [AFDM](#speculative-waveforms-non-standard-afdm))
 - Direct links to downloadable signal files, with the sample rate each file must be played at
 - Inline previews of associated plots when present
 - Per-file PAPR statistics and demodulation notes (see [What the browser reports per file](#what-the-browser-reports-per-file))
@@ -213,7 +213,7 @@ afdm_mod=<mod>_pilot=<percent>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<rate>MS
 e.g. afdm_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
 ```
 
-Without a pilot, AFDM has the PAPR of CP-OFDM: within −0.04 to +0.08 dB of the 5G CP-OFDM uplink data field at every channel and modulation, 0.5–1.0 dB above OTFS at N = 8. Unlike OTFS, the pilot does not set the PAPR: it becomes a constant-envelope chirp in time and lowers PAPR by up to 0.2 dB. [Figures/Speculative/AFDM](Figures/Speculative/AFDM) holds a power CCDF and a burst-PAPR density for every channel and modulation, with AFDM at each pilot share, the 5G NR uplink files and OTFS on shared axes. The AFDM files are not yet in the signal browser.
+Without a pilot, AFDM has the PAPR of CP-OFDM: within −0.04 to +0.08 dB of the 5G CP-OFDM uplink data field at every channel and modulation, 0.5–1.0 dB above OTFS at N = 8. Unlike OTFS, the pilot does not set the PAPR: it becomes a constant-envelope chirp in time and lowers PAPR by up to 0.2 dB. [Figures/Speculative/AFDM](Figures/Speculative/AFDM) holds a power CCDF and a burst-PAPR density for every channel and modulation, with AFDM at each pilot share, the 5G NR uplink files and OTFS on shared axes. The AFDM files are in the [signal browser](https://noyades.github.io/PA-standard-sig/) under the Speculative class, beside OTFS, each with a non-standard notice.
 
 ## PAPR Statistics
 
