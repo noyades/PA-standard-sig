@@ -62,8 +62,9 @@ const SC_PLOT_SUFFIXES = [
 const fieldVisibility = {
   MC: ["standard", "mcs", "bandwidth", "memoryLength"],
   SC: ["modulation", "rolloff", "symbols", "paprVariant", "filterType"],
-  // Speculative waveforms (OTFS) have no standard or MCS; their axes are the
-  // NR channel, the number of Doppler bins, the modulation and the pilot share.
+  // Speculative waveforms (OTFS, AFDM) have no standard or MCS; their axes are
+  // the NR channel, the number of Doppler bins (OTFS only: the field is hidden
+  // for a family without it), the modulation and the pilot share.
   Speculative: ["bandwidth", "dopplerBins", "modulation", "pilotShare", "memoryLength"],
 };
 
@@ -217,7 +218,7 @@ function resolveRatePlan(entry) {
   if (!entry || typeof IqFormats === "undefined") return null;
 
   if (entry.signalClass !== "SC") {
-    // 5G NR (and OTFS, built on NR numerology) runs at Nfft x SCS x osf, not bandwidth x osf, so its manifest
+    // 5G NR (and OTFS and AFDM, built on NR numerology) runs at Nfft x SCS x osf, not bandwidth x osf, so its manifest
     // entries carry the rate explicitly; Wi-Fi entries derive it.
     const sampleRateHz = entry.sampleRateHz || IqFormats.mcSampleRateHz(entry.bandwidth, entry.oversampling);
     if (!sampleRateHz) return null;
@@ -357,6 +358,7 @@ function processManifest(manifestItems) {
       // that keeps them from being mistaken for a 3GPP or IEEE file.
       nonStandard: Boolean(item.nonStandard),
       speculativeNotes: Array.isArray(item.speculativeNotes) ? item.speculativeNotes : [],
+      speculativeReadme: item.speculativeReadme || "",
       dopplerBins: item.dopplerBins || "",
       pilotShare: item.pilotShare || "",
       burstPapr: item.burstPapr || "N/A",
@@ -471,7 +473,11 @@ function populateDependentSelectors(signalClass) {
 
   if (signalClass === "Speculative") {
     populateSelect(formElements.bandwidth, sortBandwidths(unique(classEntries.map((entry) => entry.bandwidth))));
-    populateSelect(formElements.dopplerBins, unique(classEntries.map((entry) => entry.dopplerBins)));
+    // AFDM has no Doppler-bin axis: hide the filter rather than offer an empty one.
+    const dopplerBins = unique(classEntries.map((entry) => entry.dopplerBins).filter(Boolean));
+    populateSelect(formElements.dopplerBins, dopplerBins);
+    const dopplerField = document.querySelector('[data-field="dopplerBins"]');
+    if (dopplerField) dopplerField.hidden = dopplerBins.length === 0;
     populateSelect(formElements.modulation, sortModulations(unique(classEntries.map((entry) => entry.modulation))));
     // "No pilot" first, then by share.
     populateSelect(formElements.pilotShare, [...new Set(classEntries.map((entry) => entry.pilotShare))]
@@ -550,7 +556,7 @@ function refreshResults() {
     if (signalClass === "Speculative") {
       return (
         entry.bandwidth === formElements.bandwidth.value &&
-        entry.dopplerBins === formElements.dopplerBins.value &&
+        matchesOptional(entry.dopplerBins, formElements.dopplerBins) &&
         entry.modulation === formElements.modulation.value &&
         entry.pilotShare === formElements.pilotShare.value &&
         entry.memoryLength === formElements.memoryLength.value
@@ -688,11 +694,13 @@ function renderSummary(entry) {
 function renderNonStandardNotice(entry) {
   if (!entry.nonStandard) return "";
   const items = entry.speculativeNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join("");
+  const readme = entry.speculativeReadme || "Signals/Speculative/OTFS/README.md";
+  const family = (readme.match(/Speculative\/([^/]+)\//) || [])[1] || "Waveform";
   return `
     <div class="nonstandard-notice" role="note">
       <h4>Not a standard waveform</h4>
       <ul>${items}</ul>
-      <p><a class="action-link" href="${toBlobUrl("Signals/Speculative/OTFS/README.md")}" target="_blank" rel="noreferrer">OTFS README: parameters, validation and references</a></p>
+      <p><a class="action-link" href="${toBlobUrl(readme)}" target="_blank" rel="noreferrer">${escapeHtml(family)} README: parameters, validation and references</a></p>
     </div>
   `;
 }

@@ -552,10 +552,148 @@ def index_otfs():
             "figures": [figures[k] for k in [(g["mod"].lower(), g["bw"], g["scs"])] if k in figures],
             "isAlias": False,
             "speculativeNotes": [OTFS_NOTE_NON_STANDARD, otfs_pilot_note(g["pilot"], side)],
+            "speculativeReadme": OTFS_README,
             "notes": [OTFS_NOTE_RECEIVER, *papr_notes],
         }
         # The burst PAPR each file was matched on (at 4x, idle excluded) and
         # the median it was matched to.
+        if side.get("paprDb") is not None:
+            entry["burstPapr"] = f"{round(float(side['paprDb']), 2)} dB"
+        if side.get("targetMedianDb") is not None:
+            entry["burstPaprTarget"] = f"{round(float(side['targetMedianDb']), 2)} dB"
+        entries.append(entry)
+    return entries
+
+
+AFDM_SIGNAL_ROOT = os.path.join("Signals", "Speculative", "AFDM")
+AFDM_FIGURE_ROOT = os.path.join("Figures", "Speculative", "AFDM")
+
+# afdm_mod=qpsk_pilot=10_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
+# pilot is the pilot's share of transmitted power in percent.
+AFDM_SIGNAL_RE = re.compile(
+    r"^afdm_mod=(?P<mod>qpsk|16qam|64qam)_pilot=(?P<pilot>\d+(?:\.\d+)?)"
+    r"_bw=(?P<bw>\d+)_scs=(?P<scs>\d+)_osf=(?P<osf>\d+(?:\.\d+)?)"
+    r"_fs=(?P<fs>\d+(?:\.\d+)?)MSps_(?P<mem>\d+MB)\.bin$", re.I)
+AFDM_FIGURE_RE = re.compile(
+    r"^afdm_PAPR_mod=(?P<mod>qpsk|16qam|64qam)_bw=(?P<bw>\d+)_scs=(?P<scs>\d+)$", re.I)
+AFDM_README = "Signals/Speculative/AFDM/README.md"
+
+AFDM_NOTE_NON_STANDARD = (
+    "AFDM is not a standard. No 3GPP or IEEE specification defines it, so every "
+    "parameter of this file (chirp subcarriers on 5G NR numerology, c1 = 3/(2N), "
+    "c2 = sqrt(2)/N, the NR cyclic prefix as chirp-periodic prefix, embedded pilot "
+    f"and guard) is this library's choice, stated in {AFDM_README}. Do not report "
+    "it as a 3GPP or IEEE waveform.")
+AFDM_NOTE_RECEIVER = (
+    "No standard AFDM receiver exists. Demodulate with the definition in "
+    f"{AFDM_README} (cyclic-prefix removal, FFT, then the DAFT with the sidecar's "
+    "c1 and c2) and the seed in the .json sidecar. The file carries no channel "
+    "coding or CRC, so there is no checksum to confirm a decode.")
+
+
+def afdm_pilot_note(share_pct, side):
+    """What the embedded pilot does to this file's PAPR. A DAFT-domain pilot is
+    a constant-envelope chirp in time, so unlike an OTFS pilot it does not set
+    the peak (pilotPinned / pilotOnlyPeakDb from Code/AFDM/papr_afdm_pilot_pin.m)."""
+    if float(share_pct) == 0:
+        return ("This file has no pilot: its PAPR is that of AFDM data alone, "
+                "which matches 5G NR CP-OFDM.")
+    share = f"{float(share_pct):g} %"
+    peak = side.get("pilotOnlyPeakDb")
+    peak_txt = ""
+    if peak is not None:
+        peak = float(peak)
+        where = "below" if peak < 0 else "above"
+        peak_txt = (f" Alone, the pilot would peak {abs(peak):.1f} dB {where} the "
+                    "file's mean power.")
+    guard_txt = ""
+    if side.get("guardBins") and side.get("chirpSubcarriersN"):
+        guard_txt = (f" The pilot and its guard take {side['guardBins']} of the "
+                     f"{side['chirpSubcarriersN']} bins "
+                     f"({100 * side['guardBins'] / side['chirpSubcarriersN']:.0f} %).")
+    if side.get("pilotPinned"):
+        return (f"The embedded pilot ({share} of transmitted power) sets this file's "
+                f"PAPR: the peak falls on the pilot.{peak_txt}{guard_txt} Report the "
+                "pilot share with any result measured on this file.")
+    # Median burst PAPR against the pilot-off median of the same configuration
+    # (Code/AFDM/papr_afdm_targets.csv): 1 %: -0.11 to +0.01 dB; 10 %: -0.19
+    # to -0.03 dB.
+    effect = ("lowers the median burst PAPR by 0.03-0.19 dB" if float(share_pct) >= 10
+              else "changes the median burst PAPR by less than 0.12 dB")
+    return (f"The embedded pilot carries {share} of transmitted power. It is a "
+            f"constant-envelope chirp in time, not a pulse, so it does not set the "
+            f"peak; across the channels it {effect}.{peak_txt}{guard_txt} Report "
+            "the pilot share with any result measured on this file.")
+
+
+def index_afdm():
+    """Catalog entries for the speculative AFDM files written by
+    Code/AFDM/pa_afdm.m: the Speculative class, beside OTFS, with the same
+    non-standard marking."""
+    figures = {}
+    if os.path.isdir(AFDM_FIGURE_ROOT):
+        for file in sorted(os.listdir(AFDM_FIGURE_ROOT)):
+            stem, ext = os.path.splitext(file)
+            match = AFDM_FIGURE_RE.match(stem)
+            if not match or ext.lower() not in FIGURE_EXTENSIONS:
+                continue
+            g = match.groupdict()
+            figures[(g["mod"].lower(), g["bw"], g["scs"])] = {
+                "name": "Power CCDF and burst-PAPR PDF against 5G NR uplink and OTFS "
+                        "(all pilot shares for this channel and modulation)",
+                "path": os.path.join(AFDM_FIGURE_ROOT, file).replace("\\", "/"),
+            }
+
+    entries = []
+    if not os.path.isdir(AFDM_SIGNAL_ROOT):
+        return entries
+    for file in sorted(os.listdir(AFDM_SIGNAL_ROOT)):
+        match = AFDM_SIGNAL_RE.match(file)
+        if not match:
+            if file.endswith(".bin"):
+                print(f"WARNING: {file} does not follow the AFDM naming convention; "
+                      f"it will not be published.")
+            continue
+        g = match.groupdict()
+        repo_path = os.path.join(AFDM_SIGNAL_ROOT, file).replace("\\", "/")
+        try:
+            with open(os.path.splitext(repo_path)[0] + ".json", encoding="utf-8") as handle:
+                side = json.load(handle)
+        except (OSError, ValueError):
+            print(f"WARNING: {repo_path} has no readable sidecar; it will not be published.")
+            continue
+        if not side.get("nonStandard"):
+            print(f"WARNING: {repo_path} sidecar is not marked nonStandard; it will not be published.")
+            continue
+
+        papr_info, papr_notes = papr_fields(repo_path)
+        bandwidth = nr_bandwidth(g["bw"], g["scs"])
+        mem_label = g["mem"].replace("MB", " MB")
+        modulation = side.get("modulation") or g["mod"].upper()
+        pilot_label = otfs_pilot_label(g["pilot"])
+        entry = {
+            "id": f"spec-afdm-{g['mod'].lower()}-p{g['pilot']}-{g['bw']}-{g['scs']}-{g['mem']}",
+            "signalClass": "Speculative",
+            "signalFamily": "AFDM (non-standard)",
+            "standard": "AFDM (non-standard)",
+            "nonStandard": True,
+            "modulation": modulation,
+            "pilotShare": pilot_label,
+            "pilotPinned": bool(side.get("pilotPinned")),
+            "bandwidth": bandwidth,
+            "memoryLength": mem_label,
+            "oversampling": f"{g['osf']}x",
+            "sampleRateHz": side.get("sampleRateHz") or float(g["fs"]) * 1e6,
+            **papr_info,
+            "data_file": repo_path,
+            "name": f"AFDM (non-standard) {modulation} {pilot_label} "
+                    f"{g['bw']}MHz {g['scs']}kHz {mem_label}",
+            "figures": [figures[k] for k in [(g["mod"].lower(), g["bw"], g["scs"])] if k in figures],
+            "isAlias": False,
+            "speculativeNotes": [AFDM_NOTE_NON_STANDARD, afdm_pilot_note(g["pilot"], side)],
+            "speculativeReadme": AFDM_README,
+            "notes": [AFDM_NOTE_RECEIVER, *papr_notes],
+        }
         if side.get("paprDb") is not None:
             entry["burstPapr"] = f"{round(float(side['paprDb']), 2)} dB"
         if side.get("targetMedianDb") is not None:
@@ -839,6 +977,10 @@ def build_manifest():
     otfs_entries = index_otfs()
     print(f"Added {len(otfs_entries)} speculative OTFS entries from {OTFS_SIGNAL_ROOT}.")
     manifest.extend(otfs_entries)
+
+    afdm_entries = index_afdm()
+    print(f"Added {len(afdm_entries)} speculative AFDM entries from {AFDM_SIGNAL_ROOT}.")
+    manifest.extend(afdm_entries)
 
     contributed = index_contributed()
     if contributed:
