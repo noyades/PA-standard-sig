@@ -118,13 +118,15 @@ random data; neither c<sub>1</sub> nor c<sub>2</sub> moved the PAPR in the
 prototype ([Code/AFDM/proto_afdm_papr.m](../../../Code/AFDM/proto_afdm_papr.m)).
 AFDM sits 0.5–1.0 dB above OTFS at N = 8 and 2.0–3.9 dB above DFT-s-OFDM.
 
-**The pilot lowers PAPR slightly**, by up to 0.12 dB at 1 % and 0.03–0.20 dB
-at 10 %. This is the opposite of OTFS, where a 10 % pilot sets the PAPR at
+**The pilot barely moves the PAPR.** Against the pilot-off files, the median
+burst PAPR changes by −0.11 to +0.01 dB with a 1 % pilot (it rises, by at
+most 0.012 dB, in 3 of the 27 configurations) and falls by 0.03–0.19 dB with
+a 10 % pilot. This is the opposite of OTFS, where a 10 % pilot sets the PAPR at
 15–26 dB. A DAFT-domain pilot becomes a chirp in time, spread over the whole
 symbol at constant envelope, not an impulse: alone it would peak 17.4 dB
 (1 %) or 7.4 dB (10 %) below the burst's mean power (`pilotOnlyPeakDb`).
-Adding a constant-envelope component lowers PAPR in proportion to the power
-it takes from the data. The peak lies in the pilot in none of the 81 files
+Adding a constant-envelope component tends to lower PAPR in proportion to the
+power it takes from the data; at 1 % that is within the burst-to-burst spread. The peak lies in the pilot in none of the 81 files
 (`pilotPinned` is false throughout), so every AFDM file, with or without a
 pilot, characterizes AFDM rather than its pilot. Report the share with any
 pilot-file result all the same: the guard removes 43 % of the data.
