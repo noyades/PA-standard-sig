@@ -351,7 +351,8 @@
 
   /* The first loop, in pa_sc_loop.m's order (seed0, seed0+1, ...; columns
    * 1..batch within a seed), whose PAPR is within tolDb of targetDb.
-   * onProgress(draws) is called every 256 draws; return false to stop. */
+   * onProgress(draws, seed, paprDb) is called after every draw (throttle
+   * in the callback); return false to stop. */
   function selectLoop(p) {
     const k = Math.round(Math.log2(p.order)), nb = p.nsym * k, L = p.nsym * p.osf;
     const batch = batchSize(L), maxDraws = p.maxDraws || 5e7;
@@ -368,7 +369,7 @@
         if (Math.abs(pd - p.targetDb) <= p.tolDb)
           return { seed: seed, column: col, paprDb: pd, draws: draws, re: y.re, im: y.im, bits: bits };
         if (draws >= maxDraws) return null;
-        if (p.onProgress && draws % 256 === 0 && p.onProgress(draws) === false) return null;
+        if (p.onProgress && p.onProgress(draws, seed, pd) === false) return null;
       }
     }
   }

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generate a Signal | PA Standard Signal Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero">
+      <p class="eyebrow">PA Standard Signal Library</p>
+      <h1>Generate a Signal</h1>
+      <p class="hero-copy">
+        Make a single-carrier QAM loop at the PAPR you choose, including rare, high-PAPR loops for stress
+        testing. The file is generated in this browser. The library keeps only its recipe, which
+        regenerates the same bytes anywhere, under a permanent ID you can cite.
+      </p>
+      <div class="hero-actions">
+        <a class="action-link" href="./index.html">Back to the Signal Browser</a>
+        <a class="action-link" href="./papr.html">How PAPR Is Measured</a>
+        <a class="action-link" href="https://github.com/noyades/PA-standard-sig/blob/main/registry/README.md" target="_blank" rel="noreferrer">About Recipes and IDs</a>
+      </div>
+    </header>
+
+    <main class="layout layout-contribute">
+      <section class="panel contribute-aside">
+        <div class="panel-head">
+          <p class="eyebrow">Step 1</p>
+          <h2>Signal</h2>
+        </div>
+
+        <form id="genForm" class="signal-form" novalidate>
+          <label>
+            <span>Modulation</span>
+            <select id="order">
+              <option value="16">16-QAM</option>
+              <option value="64" selected>64-QAM</option>
+              <option value="256">256-QAM</option>
+              <option value="1024">1024-QAM</option>
+              <option value="4096">4096-QAM</option>
+            </select>
+          </label>
+          <label>
+            <span>RRC roll-off &alpha;</span>
+            <input id="alpha" type="number" min="0.01" max="1" step="0.01" value="0.25">
+          </label>
+          <label>
+            <span>Symbols per loop</span>
+            <input id="nsym" type="number" min="16" max="1000000" step="1" value="1000" list="nsymPresets">
+            <datalist id="nsymPresets">
+              <option value="100"></option><option value="1000"></option><option value="10000"></option>
+              <option value="100000"></option><option value="1000000"></option>
+            </datalist>
+          </label>
+          <label>
+            <span>Samples per symbol</span>
+            <input id="osf" type="number" min="2" max="16" step="1" value="4">
+          </label>
+          <p id="paramNote" class="field-note"></p>
+
+          <div class="panel-head contribute-step">
+            <p class="eyebrow">Step 2</p>
+            <h2>Target PAPR</h2>
+          </div>
+          <label>
+            <span>PAPR (dB)</span>
+            <input id="target" type="number" min="1" max="29" step="0.01" value="6.32">
+          </label>
+          <label>
+            <span>Tolerance (&plusmn; dB)</span>
+            <input id="tol" type="number" min="0.001" max="1" step="0.005" value="0.02">
+          </label>
+          <div id="refBlock" class="analysis-panel" hidden></div>
+          <div id="estimate" class="field-note"></div>
+
+          <label>
+            <span>Starting seed</span>
+            <input id="seed0" type="number" min="0" max="4294967295" step="1">
+          </label>
+          <div class="inline-actions">
+            <button id="randSeed" class="action-link" type="button">New random seed</button>
+            <button id="libSeed" class="action-link" type="button" title="The seed pa_sc_loop.m searches from for papr=avg">Library seed</button>
+          </div>
+          <label>
+            <span>Give up after (draws)</span>
+            <input id="maxDraws" type="number" min="1" max="50000000" step="1" value="1000000">
+          </label>
+
+          <div class="submit-actions">
+            <button id="goBtn" class="action-button" type="submit">Generate</button>
+            <button id="stopBtn" class="action-link" type="button" hidden>Stop</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <p class="eyebrow">Result</p>
+          <h2 id="resultTitle">No signal yet</h2>
+          <p class="panel-blurb" id="resultBlurb">
+            Choose a configuration and a target, then Generate. The search draws random loops, as the
+            library's own generator does, and keeps the first whose PAPR lands within the tolerance.
+          </p>
+        </div>
+
+        <div id="progress" class="analysis-panel" hidden></div>
+        <div id="result" hidden>
+          <dl id="resultGrid" class="analysis-grid"></dl>
+          <div id="resultChecks" class="validation-panel"></div>
+          <div class="submit-actions result-actions">
+            <button id="dlBin" class="action-button" type="button">Download waveform (.bin)</button>
+            <button id="dlJson" class="action-link" type="button">Download recipe (.json)</button>
+            <button id="copyJson" class="action-link" type="button">Copy recipe</button>
+            <button id="register" class="action-link" type="button">Register this recipe (GitHub issue)</button>
+            <button id="copyLink" class="action-link" type="button">Copy link to this signal</button>
+          </div>
+          <div class="catalog-note">
+            <p id="playbackNote"></p>
+          </div>
+          <details class="recipe-details">
+            <summary>Recipe record</summary>
+            <pre id="recipeJson" class="recipe-json"></pre>
+          </details>
+        </div>
+
+        <div class="panel-head contribute-step">
+          <p class="eyebrow">Regenerate</p>
+          <h2>A signal from its ID or recipe</h2>
+          <p class="panel-blurb">
+            Enter a registered ID (for example <code>pasig-sc-a73e18dbb31b</code>) or paste a recipe record.
+            The file is regenerated here from the recipe alone and checked against its recorded SHA-256.
+            Links of the form <code>generate.html?id=&hellip;</code> do this on opening.
+          </p>
+        </div>
+        <form id="regenForm" class="signal-form" novalidate>
+          <label>
+            <span>ID or recipe JSON</span>
+            <textarea id="regenInput" rows="3" spellcheck="false" placeholder="pasig-sc-…"></textarea>
+          </label>
+          <div class="submit-actions">
+            <button id="regenBtn" class="action-button" type="submit">Regenerate and check</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="sc-gen.js"></script>
+  <script src="recipe.js"></script>
+  <script src="generate.js"></script>
+</body>
+</html>
