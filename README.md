@@ -213,7 +213,7 @@ afdm_mod=<mod>_pilot=<percent>_bw=<MHz>_scs=<kHz>_osf=<oversampling>_fs=<rate>MS
 e.g. afdm_mod=qpsk_pilot=0_bw=20_scs=15_osf=2_fs=61.44MSps_4MB.bin
 ```
 
-Without a pilot, AFDM has the PAPR of CP-OFDM: within −0.04 to +0.08 dB of the 5G CP-OFDM uplink data field at every channel and modulation, 0.5–1.0 dB above OTFS at N = 8. Unlike OTFS, the pilot does not set the PAPR: it becomes a constant-envelope chirp in time and lowers PAPR by up to 0.2 dB. [Figures/Speculative/AFDM](Figures/Speculative/AFDM) holds a power CCDF and a burst-PAPR density for every channel and modulation, with AFDM at each pilot share, the 5G NR uplink files and OTFS on shared axes. The AFDM files are in the [signal browser](https://noyades.github.io/PA-standard-sig/) under the Speculative class, beside OTFS, each with a non-standard notice.
+Without a pilot, AFDM has the PAPR of CP-OFDM: within −0.04 to +0.08 dB of the 5G CP-OFDM uplink data field at every channel and modulation, 0.5–1.0 dB above OTFS at N = 8. Unlike OTFS, the pilot does not set the PAPR: it becomes a constant-envelope chirp in time and moves the median burst PAPR by −0.19 to +0.01 dB. [Figures/Speculative/AFDM](Figures/Speculative/AFDM) holds a power CCDF and a burst-PAPR density for every channel and modulation, with AFDM at each pilot share, the 5G NR uplink files and OTFS on shared axes. The AFDM files are in the [signal browser](https://noyades.github.io/PA-standard-sig/) under the Speculative class, beside OTFS, each with a non-standard notice.
 
 ## PAPR Statistics
 
