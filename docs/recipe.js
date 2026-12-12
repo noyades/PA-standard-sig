@@ -46,6 +46,38 @@
     skipBits: 2e8,          // (column - 1) * nsym * log2(order)
   };
 
+  /* Percentile targets (TODO item 12): the PAPR level exceeded by 1 random
+   * loop in oneIn, measured by pa_sc_loop('Stage', 'tails') into
+   * Code/SC/sc_papr_tails.csv. A level is offered only where at least
+   * TAIL_MIN_EXCEED loops of its pool exceed it: fewer leave its 95%
+   * interval wider than the usual 0.02 dB tolerance. */
+  const TAIL_ONE_IN = [100, 1000, 10000];
+  const TAIL_COLUMNS = { 100: 'p99', 1000: 'p99_9', 10000: 'p99_99' };
+  const TAIL_MIN_EXCEED = 100;
+  const TAIL_TABLE = 'Code/SC/sc_papr_tails.csv';
+
+  /* The tails table as a lookup: (params, oneIn) -> { value, lo, hi,
+   * exceed, draws, drawsPerHit } or null where no usable level exists
+   * (osf other than 4, a configuration not in the table, or too few
+   * exceedances). */
+  function parseTails(csvText) {
+    const lines = String(csvText).trim().split(/\r?\n/), h = lines[0].split(','), m = new Map();
+    for (const l of lines.slice(1)) {
+      const v = l.split(','), o = {};
+      h.forEach((k, i) => { o[k] = Number(v[i]); });
+      m.set(`${o.order}/${o.alpha.toFixed(2)}/${o.nsym}`, o);
+    }
+    return function tailLevel(params, oneIn) {
+      if (!params || params.osf !== 4 || !TAIL_COLUMNS[oneIn]) return null;
+      const o = m.get(`${params.order}/${Number(params.alpha).toFixed(2)}/${params.nsym}`);
+      if (!o || Math.abs(o.alpha - params.alpha) > 1e-9) return null;
+      const c = TAIL_COLUMNS[oneIn], value = o[c + '_db'];
+      if (!(value > 0) || !(o[c + '_exceed'] >= TAIL_MIN_EXCEED)) return null;
+      return { value: value, lo: o[c + '_lo_db'], hi: o[c + '_hi_db'], exceed: o[c + '_exceed'],
+        draws: o.draws, drawsPerHit: o[c + '_draws_per_hit'] };
+    };
+  }
+
   /* ---------------------------------------------------------------- */
   /* RFC 8785 canonical JSON for the values a recipe holds.            */
 
@@ -106,7 +138,10 @@
   function checkTarget(t) {
     if (t === null || t === undefined) return [];
     const e = [];
-    if (t.kind !== 'db') e.push("target.kind must be 'db'");   // 'percentile' comes with item 12
+    if (t.kind !== 'db' && t.kind !== 'percentile') e.push("target.kind must be 'db' or 'percentile'");
+    if (t.kind === 'percentile' && !TAIL_ONE_IN.includes(t.oneIn)) e.push('target.oneIn must be one of ' + TAIL_ONE_IN.join(', '));
+    const extra = Object.keys(t).filter(k => !['kind', 'value', 'tolDb'].concat(t.kind === 'percentile' ? ['oneIn'] : []).includes(k));
+    if (extra.length) e.push('unknown target fields: ' + extra.join(', '));
     if (typeof t.value !== 'number' || !(t.value > 0 && t.value < 30)) e.push('target.value must be a PAPR in dB in (0, 30)');
     if (typeof t.tolDb !== 'number' || !(t.tolDb > 0 && t.tolDb <= 1)) e.push('target.tolDb must be in (0, 1]');
     return e;
@@ -118,7 +153,9 @@
   /* Build a record by generating the file.                            */
 
   /* spec: { params: {order, alpha, nsym, osf}, rng: {algorithm, seed,
-   * column}, target: {kind:'db', value, tolDb} | null, commit? }
+   * column}, target: {kind:'db', value, tolDb} | {kind:'percentile',
+   * oneIn, value, tolDb} | null, commit? }. A percentile target's value is
+   * the measured level (dB) the search aimed at.
    * Returns { record, bytes, checks } or throws on bad input. */
   async function buildSC(spec) {
     const errs = checkSC(spec.params, spec.rng).concat(checkTarget(spec.target));
@@ -135,7 +172,10 @@
       rng: { algorithm: 'mt19937ar', seed: r.seed, column: r.column },
       sha256: await sha256Hex(bytes),
     };
-    const target = spec.target ? { kind: 'db', value: spec.target.value, tolDb: spec.target.tolDb } : null;
+    const t = spec.target;
+    const target = !t ? null : t.kind === 'percentile'
+      ? { kind: 'percentile', oneIn: t.oneIn, value: t.value, tolDb: t.tolDb }
+      : { kind: 'db', value: t.value, tolDb: t.tolDb };
     const record = {
       id: await recipeId(identity),
       identity: identity,
@@ -157,7 +197,9 @@
 
   /* Returns { ok, errors, record } where record is rebuilt here (the
    * submitted measurements are never trusted) and carries the
-   * submitted target. */
+   * submitted target. opts.tailLevel (from parseTails) checks that a
+   * percentile target's value is the table's level; without it a
+   * percentile target is checked like a dB target. */
   async function verify(submitted, opts) {
     opts = opts || {};
     const errors = [];
@@ -185,6 +227,12 @@
     if (!c.evmOK) errors.push(`matched-filter EVM ${c.evmDb.toFixed(1)} dB is not below -100 dB`);
     if (rec.target && Math.abs(c.paprDb - rec.target.value) > rec.target.tolDb + 1e-3)
       errors.push(`PAPR ${c.paprDb.toFixed(4)} dB is not within ${rec.target.tolDb} dB of the target ${rec.target.value} dB`);
+    if (rec.target && rec.target.kind === 'percentile' && opts.tailLevel) {
+      const lv = opts.tailLevel(id.params, rec.target.oneIn);
+      if (!lv) errors.push(`no measured 1-in-${rec.target.oneIn.toLocaleString("en-US")} level for this configuration in ${TAIL_TABLE}`);
+      else if (Math.abs(lv.value - rec.target.value) > 1e-4)
+        errors.push(`the target ${rec.target.value} dB is not the measured 1-in-${rec.target.oneIn.toLocaleString("en-US")} level, ${lv.value.toFixed(4)} dB (${TAIL_TABLE})`);
+    }
     return { ok: errors.length === 0, errors: errors, record: rec, bytes: built.bytes };
   }
 
@@ -197,6 +245,11 @@
     sha256Hex: sha256Hex,
     recipeId: recipeId,
     checkSC: checkSC,
+    checkTarget: checkTarget,
+    TAIL_ONE_IN: TAIL_ONE_IN,
+    TAIL_TABLE: TAIL_TABLE,
+    TAIL_MIN_EXCEED: TAIL_MIN_EXCEED,
+    parseTails: parseTails,
     buildSC: buildSC,
     verify: verify,
   };
