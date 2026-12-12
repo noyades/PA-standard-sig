@@ -1,0 +1,43 @@
+{
+  "id": "pasig-sc-4eaef52e866d",
+  "identity": {
+    "schema": 1,
+    "family": "sc",
+    "format": "f32le-iq-peak1",
+    "params": {
+      "order": 64,
+      "alpha": 0.25,
+      "nsym": 1000,
+      "osf": 4
+    },
+    "rng": {
+      "algorithm": "mt19937ar",
+      "seed": 1235,
+      "column": 947
+    },
+    "sha256": "6c461375f592e2006eda77fd0e0017c178c240798a7b33e06f49c2d1ee14b78a"
+  },
+  "target": {
+    "kind": "percentile",
+    "oneIn": 1000,
+    "value": 7.7148,
+    "tolDb": 0.02
+  },
+  "measured": {
+    "paprDb": 7.698868,
+    "samples": 4000,
+    "peak": 0.999999979,
+    "oobDbc": -153.7,
+    "evmDb": -158
+  },
+  "generator": {
+    "module": "docs/sc-gen.js",
+    "version": "1.0.0",
+    "commit": "a648099a74e4fc015a04f85f1131da97aa1fec30"
+  },
+  "verified": {
+    "date": "2026-12-12",
+    "run": "https://github.com/noyades/PA-standard-sig/actions/runs/48983768747",
+    "issue": 18
+  }
+}
