@@ -40,6 +40,15 @@ function pa_sc_loop(varargin)
 %   written: loop out-of-band power, matched-filter EVM, PAPR vs target,
 %   peak, and file length.
 %
+%   Tails. PA_SC_LOOP('Stage', 'tails') measures the upper tail of the
+%   per-loop PAPR distribution (TODO item 12) and writes
+%   Code/SC/sc_papr_tails.csv: the levels exceeded by 1 loop in 100, 1,000
+%   and 10,000, each with a 95% distribution-free confidence interval, read
+%   from a large pool of random loops. They are measured, not fitted: an
+%   extreme-value fit to the mean and spread overstates them by up to
+%   1.5 dB. Draws follow SELECT_LOOP's seeds and columns, so any draw can be
+%   regenerated (docs/sc-gen.js). Not part of 'all'.
+%
 %   See also SC_LOOP_WAVEFORM.
 
 p = inputParser;
@@ -48,12 +57,17 @@ p.addParameter('Orders', [16 64 256 1024 4096]);
 p.addParameter('Alphas', [0.05 0.15 0.25 0.35 0.45]);
 p.addParameter('Lengths', [100 1e3 1e4 1e5 1e6]);
 p.addParameter('Tol', 0.02);
+p.addParameter('Draws', []);        % 'tails' stage: override the draw counts
+p.addParameter('PoolDir', '');      % 'tails' stage: where to keep every draw's PAPR
+p.addParameter('TailsCsv', '');     % 'tails' stage: output (default Code/SC/sc_papr_tails.csv)
 p.parse(varargin{:});
 opt = p.Results;
 
 here = fileparts(mfilename('fullpath'));
 repo = fileparts(fileparts(here));
 targetsCsv = fullfile(here, 'sc_papr_targets.csv');
+tailsCsv = opt.TailsCsv;
+if isempty(tailsCsv), tailsCsv = fullfile(here, 'sc_papr_tails.csv'); end
 stage = lower(opt.Stage);
 
 if any(strcmp(stage, {'all', 'targets'}))
@@ -61,6 +75,9 @@ if any(strcmp(stage, {'all', 'targets'}))
 end
 if any(strcmp(stage, {'all', 'files'}))
     make_files(opt, repo, targetsCsv);
+end
+if strcmp(stage, 'tails')            % not part of 'all': hours of compute
+    make_tails(opt, tailsCsv, targetsCsv);
 end
 end
 
@@ -113,6 +130,122 @@ while done < nT
     papr(done + (1:b)) = 10 * log10(max(pw, [], 1) ./ mean(pw, 1)).';
     done = done + b;
 end
+end
+
+%% ------------------------------------------------------------------------
+function make_tails(opt, tailsCsv, targetsCsv)
+% Upper tail of the per-loop PAPR, measured on a large pool of random loops.
+% Draw b*batch + c is column c of seed seed0 + b, as in SELECT_LOOP, with
+% seed0 = CONFIG_SEED(..., 3). The CSV is rewritten after every
+% configuration, so an interrupted run keeps what it finished; a rerun
+% skips configurations already there with the same number of draws.
+sps = 4;
+draws = containers.Map({100, 1e3, 1e4, 1e5, 1e6}, {1e6, 1e6, 1e5, 1e4, 1e3});
+levels = [0.99 0.999 0.9999];
+names = {'p99', 'p99_9', 'p99_99'};
+minExceed = 10;      % report a level only if at least this many loops exceed it
+T0 = readtable(targetsCsv);
+for M = opt.Orders
+    for a = opt.Alphas
+        for N = opt.Lengths
+            tic;
+            if isempty(opt.Draws), n = draws(N); else, n = opt.Draws; end
+            L = N * sps;
+            batch = max(1, min(20000, floor(4e6 / L)));
+            n = ceil(n / batch) * batch;          % whole seeds only
+            if isfile(tailsCsv)                   % resume: skip what is done
+                old = readtable(tailsCsv);
+                if any(old.order == M & abs(old.alpha - a) < 1e-9 & old.nsym == N & old.draws == n)
+                    fprintf('tails %4d-QAM a=%.2f N=%7d: already in %s\n', M, a, N, tailsCsv);
+                    continue;
+                end
+            end
+            seed0 = config_seed(M, a, N, 3);
+            papr = pool_papr(M, a, N, sps, n, batch, seed0);
+            x = sort(papr);
+            r = struct('order', M, 'alpha', a, 'nsym', N, 'draws', n, ...
+                'seed0', seed0, 'batch', batch, 'mean_db', mean(papr), ...
+                'std_db', std(papr), 'p50_db', x(ceil(0.5 * n)));
+            for j = 1:numel(levels)
+                p = levels(j);
+                if n * (1 - p) >= minExceed
+                    [k, lo, hi] = quantile_ci(n, p);
+                    q = x(k);
+                    win = sum(abs(papr - q) <= opt.Tol);
+                    r.([names{j} '_db']) = q;
+                    r.([names{j} '_lo_db']) = x(lo);
+                    r.([names{j} '_hi_db']) = x(hi);
+                    r.([names{j} '_exceed']) = sum(papr > q);
+                    r.([names{j} '_draws_per_hit']) = n / max(win, 1);
+                else
+                    r.([names{j} '_db']) = NaN;
+                    r.([names{j} '_lo_db']) = NaN;
+                    r.([names{j} '_hi_db']) = NaN;
+                    r.([names{j} '_exceed']) = NaN;
+                    r.([names{j} '_draws_per_hit']) = NaN;
+                end
+            end
+            [r.max_db, iMax] = max(papr);
+            r.max_seed = seed0 + floor((iMax - 1) / batch);
+            r.max_column = mod(iMax - 1, batch) + 1;
+            % Consistency with the target table (independent seeds).
+            t = T0(T0.order == M & abs(T0.alpha - a) < 1e-9 & T0.nsym == N, :);
+            r.target_mean_db = t.mean_db;
+            r.mean_z = (r.mean_db - t.mean_db) / sqrt(r.std_db^2 / n + t.std_db^2 / t.trials);
+            r.seconds = toc;
+            append_tail_row(tailsCsv, r);
+            if ~isempty(opt.PoolDir)
+                if ~isfolder(opt.PoolDir), mkdir(opt.PoolDir); end
+                paprSingle = single(papr); %#ok<NASGU>
+                save(fullfile(opt.PoolDir, sprintf('sc_tail_pool_%d_a%03d_N%d.mat', ...
+                    M, round(a * 100), N)), 'paprSingle', 'seed0', 'batch', 'M', 'a', 'N');
+            end
+            fprintf(['tails %4d-QAM a=%.2f N=%7d: %8d loops, mean %.3f (z %+.1f), ' ...
+                'p99 %.3f, p99.9 %.3f, p99.99 %.3f, max %.3f dB  [%.0f s]\n'], ...
+                M, a, N, n, r.mean_db, r.mean_z, r.p99_db, r.p99_9_db, r.p99_99_db, ...
+                r.max_db, r.seconds);
+        end
+    end
+end
+fprintf('Wrote %s\n', tailsCsv);
+end
+
+function papr = pool_papr(M, a, N, sps, n, batch, seed0)
+% PAPR of draws 1..n, seeds and columns as in SELECT_LOOP.
+k = log2(M);
+H = rrc_spectrum(N * sps, sps, a);
+papr = zeros(n, 1);
+for b = 0:(n / batch - 1)
+    s = RandStream('mt19937ar', 'Seed', seed0 + b);
+    B = randi(s, [0 1], N * k, batch);
+    pw = abs(loop_from_bits(B, M, sps, H)).^2;
+    papr(b * batch + (1:batch)) = 10 * log10(max(pw, [], 1) ./ mean(pw, 1)).';
+end
+end
+
+function [k, lo, hi] = quantile_ci(n, p)
+% Order statistics for the p-quantile of n draws: the point estimate x(k),
+% k = ceil(p*n), and a 95% distribution-free interval [x(lo), x(hi)]: the
+% number of draws below the true quantile is Binomial(n, p).
+k = ceil(p * n);
+sd = sqrt(n * p * (1 - p));
+j = max(0, floor(n * p - 8 * sd - 2)):min(n - 1, ceil(n * p + 8 * sd + 2));
+cdf = betainc(1 - p, n - j, j + 1);          % P(B <= j)
+lo = max(1, j(find(cdf <= 0.025, 1, 'last')) + 1);   % P(B < lo) <= 0.025
+hi = min(n, j(find(cdf >= 0.975, 1, 'first')) + 1);  % P(B >= hi) <= 0.025
+if isempty(lo), lo = 1; end
+if isempty(hi), hi = n; end
+end
+
+function append_tail_row(tailsCsv, r)
+T = struct2table(r);
+if isfile(tailsCsv)
+    old = readtable(tailsCsv);
+    keep = ~(old.order == r.order & abs(old.alpha - r.alpha) < 1e-9 & old.nsym == r.nsym);
+    T = [old(keep, :); T];
+end
+T = sortrows(T, {'order', 'alpha', 'nsym'});
+writetable(T, tailsCsv);
 end
 
 %% ------------------------------------------------------------------------
