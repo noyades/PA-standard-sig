@@ -32,12 +32,14 @@ The registry is archived with every Zenodo release of the library, so an ID stay
 
 ## How a recipe is registered
 
-1. Generate a signal in the [signal browser](https://noyades.github.io/PA-standard-sig/) or with `node scripts/pasig_recipe.js make ...`, which prints the record.
+1. Generate a signal on the [Generate a Signal](https://noyades.github.io/PA-standard-sig/generate.html) page or with `node scripts/pasig_recipe.js make ...`, which prints the record.
 2. Open a [Register a signal recipe](https://github.com/noyades/PA-standard-sig/issues/new?template=register-recipe.yml) issue with the record.
 3. The [register-recipe workflow](../.github/workflows/register-recipe.yml) regenerates the file from the identity alone with [docs/sc-gen.js](../docs/sc-gen.js) and checks: the SHA-256, the ID, the PAPR against the target, the peak, out-of-band power below −100 dBc and matched-filter EVM below −100 dB. It replies on the issue and opens a pull request adding the record here.
 4. A maintainer merges the pull request; the ID is then permanent.
 
 ## How to regenerate a signal from its ID
+
+In a browser, open `https://noyades.github.io/PA-standard-sig/generate.html?id=<ID>`: the [Generate a Signal](https://noyades.github.io/PA-standard-sig/generate.html) page fetches the record, regenerates the file, checks its SHA-256 and offers it for download. A paper can link a signal this way. From the command line:
 
 ```sh
 node scripts/pasig_recipe.js verify registry/sc/pasig-sc-a73e18dbb31b.json

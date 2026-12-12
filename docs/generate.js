@@ -1,0 +1,376 @@
+/*
+ * generate.js: the Generate a Signal page (TODO item 14, step 3).
+ *
+ * Generation runs in generate-worker.js; this file reads the form, shows
+ * the library's reference distribution and a draw estimate, drives the
+ * worker, and offers the file, its recipe, registration (a prefilled
+ * GitHub issue) and links that regenerate the signal.
+ */
+'use strict';
+
+const REPO = { owner: 'noyades', name: 'PA-standard-sig' };
+const RAW = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.name}/main/`;
+const SC = window.PASigSC, R = window.PASigRecipe;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  targets: null,        // Map 'order/alpha/nsym' -> {mean, std, trials}
+  msPerDraw: null,      // for the current configuration
+  worker: null,
+  timer: null,
+  result: null,         // { record, bytes }
+};
+
+/* ------------------------------------------------------------------ */
+/* Form                                                                 */
+
+function readParams() {
+  return {
+    order: Number($('order').value),
+    alpha: Number($('alpha').value),
+    nsym: Number($('nsym').value),
+    osf: Number($('osf').value),
+  };
+}
+function readTarget() {
+  return { kind: 'db', value: Number($('target').value), tolDb: Number($('tol').value) };
+}
+function paramErrors(p) {
+  return R.checkSC(p, { algorithm: 'mt19937ar', seed: Number($('seed0').value) || 0, column: 1 });
+}
+
+function randomSeed() {
+  const u = new Uint32Array(1);
+  crypto.getRandomValues(u);
+  return u[0] >>> 1;              // leaves room for seed0 + b below 2^32
+}
+
+/* ------------------------------------------------------------------ */
+/* Reference distribution: the library's targets                       */
+
+async function loadTargets() {
+  try {
+    const r = await fetch(RAW + 'Code/SC/sc_papr_targets.csv');
+    if (!r.ok) throw new Error(r.status);
+    const lines = (await r.text()).trim().split(/\r?\n/);
+    const h = lines[0].split(','), m = new Map();
+    for (const l of lines.slice(1)) {
+      const v = l.split(','), o = {};
+      h.forEach((k, i) => { o[k] = Number(v[i]); });
+      m.set(key(o.order, o.alpha, o.nsym), { mean: o.mean_db, std: o.std_db, trials: o.trials });
+    }
+    state.targets = m;
+  } catch (e) {
+    state.targets = new Map();
+  }
+  refresh();
+}
+const key = (order, alpha, nsym) => `${order}/${Number(alpha).toFixed(2)}/${nsym}`;
+
+/* No tail levels ("1 loop in N exceeds x dB") are shown: they must be
+ * measured (TODO item 12). A Gumbel fit to the mean and std, tried here
+ * first, overstated them by 0.1-0.3 dB at 1 in 100 and 0.6-1.5 dB at
+ * 1 in 10,000 against 50,000 measured loops: QAM loops have a lighter
+ * tail than the extreme-value law. */
+
+function reference(p) {
+  if (!state.targets || p.osf !== 4) return null;
+  return state.targets.get(key(p.order, p.alpha, p.nsym)) || null;
+}
+
+function refresh() {
+  const p = readParams(), errs = paramErrors(p);
+  const note = $('paramNote');
+  note.textContent = errs.length ? errs.join('. ') + '.' :
+    (p.osf < 4 ? 'PAPR is measured on the stored samples. Below 4 samples per symbol they miss peaks between samples, so the file\'s analog PAPR can be several tenths of a dB higher.' : '');
+  note.classList.toggle('field-error', errs.length > 0);
+  $('goBtn').disabled = errs.length > 0;
+
+  const ref = reference(p), block = $('refBlock');
+  if (!ref) {
+    block.hidden = false;
+    block.innerHTML = state.targets === null ? '<p class="analysis-busy">Loading the library\'s reference distribution&hellip;</p>' :
+      '<p class="analysis-note">No reference distribution for this configuration. The library\'s are at 4 samples per symbol, ' +
+      '&alpha; 0.05 to 0.45 in steps of 0.10, and 100, 1k, 10k, 100k or 1M symbols. The search still works; it reports as it goes.</p>';
+  } else {
+    const refMax = state.targets.get(key(p.order, p.alpha, 1e6));
+    const btn = (label, v) => `<button class="chip chip-button" type="button" data-target="${v.toFixed(2)}">${label} ${v.toFixed(2)} dB</button>`;
+    block.hidden = false;
+    block.innerHTML =
+      `<h3>Random loops of ${p.nsym.toLocaleString()} symbols</h3>` +
+      `<dl class="analysis-grid"><div><dt>Mean PAPR</dt><dd>${ref.mean.toFixed(2)} dB</dd></div>` +
+      `<div><dt>Std</dt><dd>${ref.std.toFixed(2)} dB</dd></div><div><dt>Loops measured</dt><dd>${ref.trials.toLocaleString()}</dd></div></dl>` +
+      `<div class="chip-row">${btn('Library papr=avg', ref.mean)}${refMax ? btn('Library papr=max', refMax.mean) : ''}</div>` +
+      '<p class="analysis-note">For a stress loop, set a target above the mean. How rare a level is (1 loop in 100, 1,000, ...) ' +
+      'is not yet measured for these configurations; the search shows how many draws it took.</p>';
+    block.querySelectorAll('[data-target]').forEach(b => b.addEventListener('click', () => {
+      $('target').value = b.dataset.target; updateEstimate();
+    }));
+  }
+  scheduleTiming(p, errs.length === 0);
+  updateEstimate();
+}
+
+function updateEstimate() {
+  const p = readParams(), t = readTarget(), ref = reference(p), el = $('estimate');
+  const parts = [];
+  if (state.msPerDraw !== null) parts.push(`One draw takes about ${fmtTime(state.msPerDraw)} in this browser`);
+  else if (p.nsym > 200000) parts.push('One draw of this length takes seconds');
+  if (ref && t.value > ref.mean + 3 * ref.std)
+    parts.push(`${t.value} dB is ${((t.value - ref.mean) / ref.std).toFixed(1)} std above the mean, so expect a long search`);
+  el.textContent = parts.length ? parts.join('; ') + '.' : '';
+}
+
+let timingWorker = null, timingKey = '', timingTimer = null;
+function scheduleTiming(p, ok) {
+  const k = JSON.stringify(p);
+  if (!ok || k === timingKey) return;
+  timingKey = k; state.msPerDraw = null;
+  clearTimeout(timingTimer);
+  if (p.nsym > 200000) {
+    state.msPerDraw = null;
+    return;
+  }
+  timingTimer = setTimeout(() => {
+    if (timingWorker) timingWorker.terminate();
+    timingWorker = new Worker('generate-worker.js');
+    timingWorker.onmessage = (ev) => {
+      if (ev.data.type === 'timed' && k === timingKey) { state.msPerDraw = ev.data.msPerDraw; updateEstimate(); }
+      timingWorker.terminate(); timingWorker = null;
+    };
+    timingWorker.postMessage({ type: 'time', params: p });
+  }, 400);
+}
+
+/* ------------------------------------------------------------------ */
+/* Running the worker                                                   */
+
+function startWorker(msg, title) {
+  stopWorker();
+  $('result').hidden = true;
+  const prog = $('progress');
+  prog.hidden = false;
+  prog.innerHTML = `<p class="analysis-busy">${title}&hellip;</p>`;
+  $('stopBtn').hidden = false;
+  $('goBtn').disabled = true; $('regenBtn').disabled = true;
+  const w = new Worker('generate-worker.js');
+  state.worker = w;
+  w.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === 'progress') {
+      const rate = m.draws / (m.ms / 1000);
+      prog.innerHTML = `<h3>${title}</h3><dl class="analysis-grid">` +
+        `<div><dt>Draws</dt><dd>${m.draws.toLocaleString()}</dd></div>` +
+        `<div><dt>Elapsed</dt><dd>${fmtTime(m.ms)}</dd></div>` +
+        `<div><dt>Rate</dt><dd>${rate >= 10 ? Math.round(rate).toLocaleString() : rate.toFixed(2)} /s</dd></div>` +
+        `<div><dt>Last PAPR</dt><dd>${m.last.toFixed(2)} dB</dd></div></dl>`;
+    } else if (m.type === 'done') {
+      finishWorker();
+      prog.hidden = true;
+      showResult(m, msg);
+    } else if (m.type === 'error') {
+      finishWorker();
+      prog.innerHTML = `<div class="validation-block validation-error"><h3>Stopped</h3><p>${escapeHtml(m.message)}</p></div>`;
+    }
+  };
+  w.onerror = (e) => {
+    finishWorker();
+    prog.innerHTML = `<div class="validation-block validation-error"><h3>The generator failed</h3><p>${escapeHtml(e.message || 'unknown error')}</p></div>`;
+  };
+  w.postMessage(msg);
+}
+function finishWorker() {
+  if (state.worker) state.worker.terminate();
+  state.worker = null;
+  $('stopBtn').hidden = true;
+  $('regenBtn').disabled = false;
+  refresh();
+}
+function stopWorker() {
+  if (!state.worker) return;
+  finishWorker();
+  $('progress').innerHTML = '<p class="analysis-note">Stopped.</p>';
+}
+
+/* ------------------------------------------------------------------ */
+/* Result                                                               */
+
+function showResult(m, req) {
+  const rec = m.record;
+  if (!rec) {
+    $('resultTitle').textContent = 'Not regenerated';
+    $('resultBlurb').textContent = '';
+    $('result').hidden = false;
+    $('resultGrid').innerHTML = '';
+    $('resultChecks').innerHTML = checksBlock(false, m.errors);
+    setResultButtons(false);
+    return;
+  }
+  if (req.type === 'verify' && req.record && req.record.verified && m.ok) rec.verified = req.record.verified;
+  state.result = { record: rec, bytes: m.bytes };
+  const id = rec.identity, p = id.params, me = rec.measured;
+  $('resultTitle').textContent = rec.id;
+  $('resultBlurb').textContent = req.type === 'verify'
+    ? `Regenerated from the recipe alone: ${p.order}-QAM, roll-off ${p.alpha}, ${p.nsym.toLocaleString()} symbols, ${p.osf} samples per symbol.` +
+      (rec.verified ? ` Registered ${rec.verified.date}.` : ' Not in the registry.')
+    : `${p.order}-QAM, exact RRC loop, roll-off ${p.alpha}, ${p.nsym.toLocaleString()} symbols, ${p.osf} samples per symbol.`;
+  const rows = [
+    ['PAPR', `${me.paprDb.toFixed(3)} dB`],
+    ['Target', rec.target ? `${rec.target.value} ± ${rec.target.tolDb} dB` : 'none'],
+    ['Samples', me.samples.toLocaleString()],
+    ['Seed / column', `${id.rng.seed} / ${id.rng.column}`],
+    ['Out-of-band', `${me.oobDbc} dBc`],
+    ['Matched-filter EVM', `${me.evmDb} dB`],
+  ];
+  if (m.draws) rows.push(['Draws', `${m.draws.toLocaleString()} in ${fmtTime(m.ms)}`]);
+  rows.push(['SHA-256', `<code title="${id.sha256}">${id.sha256.slice(0, 16)}&hellip;</code>`]);
+  $('resultGrid').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('resultChecks').innerHTML = checksBlock(m.ok, m.errors, req.type === 'verify');
+  $('playbackNote').innerHTML =
+    `<strong>Playing the file.</strong> float32 little-endian, interleaved I,Q, peak-normalized to 1.0; ` +
+    `${me.samples.toLocaleString()} samples form one seamless loop. Play it at any sample rate f<sub>s</sub>: the symbol rate is ` +
+    `f<sub>s</sub>/${p.osf} and the occupied bandwidth (1+&alpha;)&middot;f<sub>s</sub>/${p.osf}. ` +
+    `<strong>Citing it.</strong> The ID follows from the recipe, so anyone regenerating it gets the same ID; ` +
+    `it becomes permanent when the recipe is registered.`;
+  const pub = { id: rec.id, identity: rec.identity, target: rec.target, measured: rec.measured, generator: rec.generator };
+  if (rec.verified) pub.verified = rec.verified;
+  $('recipeJson').textContent = JSON.stringify(pub, null, 2);
+  $('result').hidden = false;
+  setResultButtons(m.ok);
+}
+
+function checksBlock(ok, errors, isVerify) {
+  if (ok) return `<div class="validation-block validation-ok"><h3>${isVerify ? 'Matches its recorded SHA-256' : 'Passes the signal checks'}</h3>` +
+    '<p>Peak 1.0, out-of-band power below −100 dBc, matched-filter EVM below −100 dB' +
+    (isVerify ? ', and the regenerated bytes hash to the recorded SHA-256.' : '.') + '</p></div>';
+  return '<div class="validation-block validation-error"><h3>Did not verify</h3><ul>' +
+    (errors || []).map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul></div>';
+}
+
+function setResultButtons(on) {
+  ['dlBin', 'dlJson', 'copyJson', 'register', 'copyLink'].forEach(id => { $(id).disabled = !on; });
+}
+
+function fileBase(rec) {
+  const p = rec.identity.params;
+  return `sc_${p.order}qam_rrc_alpha=${p.alpha}_sym=${p.nsym}_osf=${p.osf}_${rec.id}`;
+}
+function download(name, data, type) {
+  const url = URL.createObjectURL(new Blob([data], { type: type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function registerUrl(rec) {
+  const u = new URL(`https://github.com/${REPO.owner}/${REPO.name}/issues/new`);
+  u.searchParams.set('template', 'register-recipe.yml');
+  u.searchParams.set('title', `[recipe] ${rec.id}`);
+  u.searchParams.set('record', JSON.stringify({ id: rec.id, identity: rec.identity, target: rec.target,
+    measured: rec.measured, generator: rec.generator }, null, 2));
+  return u.toString();
+}
+function recipeLink(rec) {
+  const json = JSON.stringify({ id: rec.id, identity: rec.identity, target: rec.target });
+  const b64 = btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${location.origin}${location.pathname}?recipe=${b64}`;
+}
+function decodeRecipeParam(s) {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(atob(b64 + '==='.slice((b64.length + 3) % 4)));
+}
+
+/* ------------------------------------------------------------------ */
+/* Regenerate                                                           */
+
+async function regenerate(text) {
+  text = text.trim();
+  let record;
+  if (R.ID_RE.test(text)) {
+    $('progress').hidden = false;
+    $('progress').innerHTML = '<p class="analysis-busy">Looking up the registry&hellip;</p>';
+    try {
+      const r = await fetch(`${RAW}registry/sc/${text}.json`);
+      if (r.status === 404) throw new Error(`${text} is not in the registry (yet). If it was registered recently, its pull request may not be merged.`);
+      if (!r.ok) throw new Error(`the registry answered ${r.status}`);
+      record = await r.json();
+    } catch (e) {
+      $('progress').innerHTML = `<div class="validation-block validation-error"><h3>Not found</h3><p>${escapeHtml(e.message)}</p></div>`;
+      return;
+    }
+  } else {
+    try { record = JSON.parse(text); } catch (e) {
+      $('progress').hidden = false;
+      $('progress').innerHTML = '<div class="validation-block validation-error"><h3>Not an ID or a recipe</h3>' +
+        '<p>Enter an ID like pasig-sc-a73e18dbb31b, or paste a recipe record (JSON).</p></div>';
+      return;
+    }
+  }
+  startWorker({ type: 'verify', record: record }, 'Regenerating');
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers and wiring                                                   */
+
+function fmtTime(ms) {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const s = ms / 1000;
+  if (s < 90) return `${s.toFixed(s < 10 ? 1 : 0)} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  if (s < 172800) return `${(s / 3600).toFixed(1)} h`;
+  return `${Math.round(s / 86400)} days`;
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+async function copy(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const t = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = t; }, 1500);
+  } catch (e) { window.prompt('Copy this:', text); }
+}
+
+function init() {
+  $('seed0').value = randomSeed();
+  ['order', 'alpha', 'nsym', 'osf'].forEach(id => $(id).addEventListener('input', refresh));
+  ['target', 'tol', 'maxDraws'].forEach(id => $(id).addEventListener('input', updateEstimate));
+  $('seed0').addEventListener('input', refresh);
+  $('randSeed').addEventListener('click', () => { $('seed0').value = randomSeed(); refresh(); });
+  $('libSeed').addEventListener('click', () => {
+    const p = readParams();
+    $('seed0').value = SC.configSeed(p.order, p.alpha, p.nsym, 1); refresh();
+  });
+  $('genForm').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const p = readParams(), t = readTarget();
+    const errs = paramErrors(p);
+    if (!(t.value > 0 && t.value < 30)) errs.push('the target must be between 0 and 30 dB');
+    if (!(t.tolDb > 0 && t.tolDb <= 1)) errs.push('the tolerance must be in (0, 1] dB');
+    const maxDraws = Math.floor(Number($('maxDraws').value));
+    if (!(maxDraws >= 1)) errs.push('the draw limit must be at least 1');
+    if (errs.length) { $('paramNote').textContent = errs.join('. ') + '.'; $('paramNote').classList.add('field-error'); return; }
+    startWorker({ type: 'search', params: p, target: t, seed0: Number($('seed0').value), maxDraws: maxDraws }, 'Searching');
+  });
+  $('stopBtn').addEventListener('click', stopWorker);
+  $('dlBin').addEventListener('click', () => download(fileBase(state.result.record) + '.bin', state.result.bytes, 'application/octet-stream'));
+  $('dlJson').addEventListener('click', () => download(fileBase(state.result.record) + '.json', $('recipeJson').textContent + '\n', 'application/json'));
+  $('copyJson').addEventListener('click', (ev) => copy($('recipeJson').textContent, ev.target));
+  $('register').addEventListener('click', () => window.open(registerUrl(state.result.record), '_blank', 'noopener'));
+  $('copyLink').addEventListener('click', (ev) => copy(recipeLink(state.result.record), ev.target));
+  $('regenForm').addEventListener('submit', (ev) => { ev.preventDefault(); regenerate($('regenInput').value); });
+
+  const q = new URLSearchParams(location.search);
+  if (q.get('id')) { $('regenInput').value = q.get('id'); regenerate(q.get('id')); }
+  else if (q.get('recipe')) {
+    try {
+      const rec = decodeRecipeParam(q.get('recipe'));
+      $('regenInput').value = JSON.stringify(rec);
+      startWorker({ type: 'verify', record: rec }, 'Regenerating');
+    } catch (e) { /* malformed link: leave the page as is */ }
+  }
+  refresh();
+  loadTargets();
+}
+
+init();
