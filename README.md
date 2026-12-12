@@ -27,6 +27,14 @@ The site also has short guides:
 - [How PAPR is measured](https://noyades.github.io/PA-standard-sig/papr.html): the definition behind the per-file figures
 - [Contributing](https://noyades.github.io/PA-standard-sig/contributing.html): offering a waveform and what happens after you submit
 
+### Generate a signal
+
+**[Generate a Signal → noyades.github.io/PA-standard-sig/generate.html](https://noyades.github.io/PA-standard-sig/generate.html)**
+
+The Generate page makes a single-carrier QAM loop in your browser, at a PAPR you choose or at a stated rarity: the PAPR exceeded by only 1 random loop in 100, 1,000 or 10,000 of that configuration, measured in [sc_papr_tails.csv](Code/SC/sc_papr_tails.csv). Such loops stress a PA with the rare peaks that the library's typical-PAPR files do not. The library stores only the signal's recipe, which regenerates the same bytes, under a permanent ID you can cite; see [registry/README.md](registry/README.md).
+
+**Browser support.** The page has been tested in Microsoft Edge (Chromium), and its generator in Node.js; both use the V8 JavaScript engine. It has not yet been tested in Firefox or Safari. The generator is built to produce identical bytes in every engine: it uses only exactly rounded arithmetic on the signal path, not the engine's own `sin`, `cos` or `log`. Until that is confirmed in Firefox and Safari, use a Chromium-based browser (Chrome or Edge) for signals you intend to register or cite. A difference would not go unnoticed: regenerating a recipe checks the file against its recorded SHA-256, and registration regenerates the file independently in Node.js.
+
 Site source: [docs/](docs)
 
 ## Citation
