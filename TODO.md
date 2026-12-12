@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day. Item 10 was completed on 2026-12-09 and item 11 on 2026-12-10.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day. Item 10 was completed on 2026-12-09 and item 11 on 2026-12-10. Items 12–14 were added on 2026-12-11.
 
 ## Summary
 
@@ -19,6 +19,9 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
 | 10 | Speculative OTFS signals | Speculative waveforms | — (done 2026-12-09) |
 | 11 | Speculative AFDM signals | Speculative waveforms | — (done 2026-12-10) |
+| 12 | Tail-percentile stress variants (`papr=p99`, `p99.9`, …) | Stress and validation | — |
+| 13 | Matched-statistics ensembles, with DPD train/test splits | Stress and validation | — |
+| 14 | Generate a signal on demand in the browser; keep only its recipe, with a permanent ID | Stress and validation | — (SC port started 2026-12-11) |
 
 ---
 
@@ -304,3 +307,65 @@ Candidate 6G waveforms with no published standard. They are worth characterizing
 - Still open: the equation numbers in the notes above against the published IEEE TWC paper; the README cites the paper without them.
 
 **Done when.** As item 10, with AFDM and OTFS results plotted on shared axes with the 5G CP-OFDM and DFT-s-OFDM baselines.
+
+---
+
+## Stress and validation signals
+
+Every file in the library is matched to a *typical* statistic: the mean PAPR of its configuration (`papr=avg`), or for SC the mean of a long loop (`papr=max`). That makes the library a fair point of comparison, but it does not stress a PA with the rare, high-PAPR burst that statistically will occur, and one file per configuration cannot show that a PA (or its DPD) works whatever the trajectory. Items 12 and 13 close those two gaps; item 14 is the delivery mechanism that lets both be produced on demand without growing the repository.
+
+### 12. Tail-percentile stress variants
+
+**Goal.** Alongside `papr=avg`, offer files whose PAPR sits at a stated tail probability of the per-burst distribution: `papr=p99` (one burst in 100), `p99.9` (one in 1,000), `p99.99` (one in 10,000).
+
+**Why.** A level stated as a probability means the same thing across standards ("one frame in 10⁴") and is tied to the distributions the library already publishes. An absolute dB value is not comparable from 20 MHz WiFi to 100 MHz NR.
+
+**Notes.**
+
+- The percentile is per burst, not per file. A file's peak grows with its length, so the level must be defined on the standard's natural unit: a packet (WiFi), a slot or frame (NR), a loop of fixed length (SC). The file name and sidecar must say which.
+- Stay physical: every stress burst is still a valid, decodable waveform from random data and seeds, run through the same validation. The theoretical ceiling (10·log10 N) is not a target.
+- Generation: rejection sampling, as now, reaches p99.9 at about 10³ draws per hit; that is cheap for SC and WiFi, heavy for long NR frames. Beyond p99.9, set targets from a fitted tail of a large draw pool and select from that pool, rather than waiting for a hit.
+- The targets need the tail of the per-burst distribution, which the current target tables (mean, std, max of 300 trials) do not resolve. Re-run the target stages with enough trials for the percentiles offered, and store the percentiles.
+- Measurement: EVM or ACLR averaged over a whole file barely registers one rare peak. The README and browser must recommend a peak-local metric (EVM or gain error in a window around the peak; recovery afterwards) or the files will look harmless.
+- Context: deployed NR radios apply crest-factor reduction (about 7–8 dB). Frame these as validation signals for PAs measured without CFR, not as typical-use signals.
+
+**Done when.** SC, WiFi and NR configurations in a representative subset carry `p99` and `p99.9` variants (and `p99.99` where the cost allows), with per-burst percentile targets in the target tables, a peak-local measurement recommendation in the README, and the variants filterable in the browser.
+
+### 13. Matched-statistics ensembles and DPD train/test splits
+
+**Goal.** For a representative subset of configurations, publish K independent realizations (K ≈ 8–16) matched to the same statistics but with different trajectories, so a PA or DPD result can be reported as a spread across trajectories rather than a single number.
+
+**Why.** Two files with the same PAPR can stress a PA very differently: memory effects, bias-network droop and GaN charge trapping respond to how long the envelope stays high and how closely peaks cluster, not to the peak alone. Much of the DPD literature also trains and evaluates on the same looped file, which overstates performance. A standard split (train on realization 1, report the spread over realizations 2…K) would make DPD results comparable.
+
+**Notes.**
+
+- Match more than the scalar PAPR: the mean power, and the CCDF at several levels (for example 10⁻², 10⁻³, 10⁻⁴).
+- Publish, but do not match, trajectory descriptors that show the ensemble really differs: dwell time above (peak − 3 dB), peak clustering (spacing between the largest peaks), and envelope slew rate near peaks.
+- Size: the repository is already about 14 GB. Ship ensembles for one configuration per family (for example WiFi 6/7 80 MHz high MCS, NR DL 100 MHz 256QAM, SC 64QAM α = 0.25) and publish the seeds so the rest can be regenerated; item 14 makes that regeneration one click.
+- Every member is a publication reference and gets the full validation pass.
+
+**Done when.** The subset ships with K matched realizations each, the matching tolerances and the trajectory descriptors are reported per member, and the README states the recommended DPD train/test protocol.
+
+### 14. Generate a signal on demand; store only its recipe, with a permanent ID
+
+**Goal.** In the signal browser, a user picks a configuration and a target PAPR (as dB or as a percentile, item 12), gets the file, and can register it. The library never stores the samples, only the **recipe** that regenerates them byte for byte, under a permanent ID that a paper can cite.
+
+**Why.** Items 12 and 13 multiply the number of useful files far beyond what the repository can hold. A recipe is a few hundred bytes; a verified recipe plus a hash is as good as the file for cross-referencing.
+
+**Design.**
+
+- **Recipe:** generator method and version, the git commit of the generator, the RNG algorithm, the parameters, the requested target, the accepted seed (and column), the measured PAPR, and the SHA-256 of the output file. Only the accepted seed is stored; the search is never replayed.
+- **ID:** a hash of the canonical recipe (for example `PASIG-sc-7f3a9c2e41`). Anyone can recompute it, so it cannot be forged or reassigned, and the static site can show it immediately.
+- **Registry:** append-only `registry/<id>.json` in the repository, archived with every Zenodo release, so a citation reads "PASIG-…, registry in doi:10.5281/zenodo.…" and survives GitHub.
+- **Registration without a backend:** the site stays static. "Register" opens a pre-filled GitHub issue with the recipe; a GitHub Action regenerates the file with the reference implementation, checks the PAPR and the hash, runs the usual validation, commits the record and replies with the ID. No ID is issued without an independent regeneration.
+- **Determinism:** ECMAScript allows `Math.sin`, `Math.cos`, `Math.exp`, `Math.log` to differ between engines; `+ − × ÷` and `Math.sqrt` are exact. The browser generator therefore uses its own MT19937, its own trig, a fixed-order FFT and only exact operations on the signal path, so Chrome, Firefox, Safari and Node write the same bytes. The JavaScript generator is the reference for registered recipes; MATLAB agreement is checked to float32 precision, not to the byte.
+- **WiFi and NR:** their generators depend on MATLAB's WLAN and 5G Toolboxes, which cannot run in a browser and should not be reimplemented. For these the browser only *requests* a file; the Action runs MATLAB (free for public repositories) and attaches the result to the issue. The recipe then also pins the MATLAB release.
+
+**Steps.**
+
+1. SC generator in JavaScript (`docs/sc-gen.js`), ported from [pa_sc_loop.m](Code/SC/pa_sc_loop.m), checked against the published SC files (which record their seed and column). *Built 2026-12-11:* [docs/sc-gen.js](docs/sc-gen.js), checked by [scripts/test_sc_gen.js](scripts/test_sc_gen.js) (report: [Validation/sc_js_port.csv](Validation/sc_js_port.csv)). MATLAB's RNG, `randi` bits and `qammod` Gray mapping are reproduced exactly; 212 of 250 files regenerate byte-identical, the other 38 differ in at most 1 sample in 800,000 by one float32 ulp at full scale (2⁻²⁴); replaying `pa_sc_loop.m`'s search from the config seed lands on the published seed and column for all 250. *Still open:* the cross-engine claim (same bytes in Firefox and Safari as in V8) is by construction but untested, since only V8 was available; a 1M-symbol loop takes 6–40 s in V8 and about 200 MB, so the page should run it in a Web Worker.
+2. Recipe format, canonical serialization and ID; the registry folder; the verification Action, for SC only.
+3. Browser page: configuration, target (dB or percentile, with the estimated search time), generate, download, register.
+4. Percentile targets for SC (item 12), then WiFi and NR through the Action.
+
+**Done when.** A user can generate an SC file at a requested PAPR in the browser, register it, and receive a permanent ID whose recipe regenerates the same bytes in any browser and in the Action; WiFi and NR requests are served through the Action.
