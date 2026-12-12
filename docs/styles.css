@@ -1046,6 +1046,12 @@ h3 {
   background: rgba(229, 117, 31, 0.16);
 }
 
+.chip-button[aria-pressed="true"] {
+  background: rgba(229, 117, 31, 0.22);
+  border-color: rgba(229, 117, 31, 0.7);
+  font-weight: 600;
+}
+
 /* .action-link and .action-button set display, which would override the
    hidden attribute on the Stop button. */
 .submit-actions [hidden] {

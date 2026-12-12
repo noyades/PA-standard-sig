@@ -10,14 +10,17 @@
  *   node scripts/pasig_recipe.js make --search --order 64 --alpha 0.25
  *        --nsym 1000 --osf 4 --seed 1234 --target-db 7.5 --tol 0.02
  *     Searches seeds from --seed, as pa_sc_loop.m does, for a loop within
- *     --tol of --target-db, then prints its record.
+ *     --tol of --target-db, then prints its record. --target-percentile N
+ *     (100, 1000 or 10000) instead aims at the measured level exceeded by
+ *     1 loop in N (Code/SC/sc_papr_tails.csv).
  *
  *   node scripts/pasig_recipe.js verify record.json [--registry registry]
  *        [--write] [--commit SHA] [--run-url URL] [--issue N]
  *        [--comment comment.md]
  *   node scripts/pasig_recipe.js verify --issue-body-env ISSUE_BODY ...
  *     Regenerates the file from the record's identity alone, checks the
- *     hash, the ID, the target and the signal checks. With --write a
+ *     hash, the ID, the target and the signal checks (a percentile
+ *     target against Code/SC/sc_papr_tails.csv). With --write a
  *     passing record is written to <registry>/sc/<id>.json. Writes
  *     id= and status= (new | exists | failed) to $GITHUB_OUTPUT when set.
  *
@@ -30,6 +33,8 @@ const R = require(path.join(__dirname, '..', 'docs', 'recipe.js'));
 const SC = require(path.join(__dirname, '..', 'docs', 'sc-gen.js'));
 
 const MAX_BODY = 20000;
+const TAILS = path.join(__dirname, '..', R.TAIL_TABLE);
+const tailLevel = () => R.parseTails(fs.readFileSync(TAILS, 'utf8'));
 
 function parseArgs(argv) {
   const o = { _: [] };
@@ -63,10 +68,16 @@ function recordFromIssueBody(body) {
 
 async function make(o) {
   const params = { order: num(o, 'order'), alpha: num(o, 'alpha'), nsym: num(o, 'nsym'), osf: num(o, 'osf') };
-  const target = o['target-db'] !== undefined ? { kind: 'db', value: num(o, 'target-db'), tolDb: num(o, 'tol') || 0.02 } : null;
+  let target = o['target-db'] !== undefined ? { kind: 'db', value: num(o, 'target-db'), tolDb: num(o, 'tol') || 0.02 } : null;
+  if (o['target-percentile'] !== undefined) {
+    if (target) usage('give --target-db or --target-percentile, not both');
+    const oneIn = num(o, 'target-percentile'), lv = tailLevel()(params, oneIn);
+    if (!lv) usage(`no measured 1-in-${oneIn} level for this configuration (${R.TAIL_TABLE}; osf 4, levels with at least ${R.TAIL_MIN_EXCEED} exceedances)`);
+    target = { kind: 'percentile', oneIn: oneIn, value: Number(lv.value.toFixed(4)), tolDb: num(o, 'tol') || 0.02 };
+  }
   let rng;
   if (o.search) {
-    if (!target) usage('make --search needs --target-db');
+    if (!target) usage('make --search needs --target-db or --target-percentile');
     const pre = R.checkSC(params, { algorithm: 'mt19937ar', seed: num(o, 'seed') || 0, column: 1 });
     if (pre.length) usage(pre.join('; '));
     const t0 = Date.now();
@@ -94,7 +105,7 @@ async function verify(o) {
   } catch (e) {
     return finish(o, { ok: false, errors: ['could not read a JSON record: ' + e.message] });
   }
-  const v = await R.verify(submitted, { commit: o.commit || null });
+  const v = await R.verify(submitted, { commit: o.commit || null, tailLevel: tailLevel() });
   if (!v.ok) return finish(o, v);
 
   const rec = v.record;
@@ -136,7 +147,9 @@ function finish(o, res) {
       '| | |', '| --- | --- |',
       `| Signal | ${p.order}-QAM, exact RRC loop, roll-off ${p.alpha}, ${p.nsym} symbols, ${p.osf} samples per symbol |`,
       `| RNG | mt19937ar, seed ${r.identity.rng.seed}, column ${r.identity.rng.column} |`,
-      `| PAPR | ${m.paprDb.toFixed(4)} dB${r.target ? ` (target ${r.target.value} ± ${r.target.tolDb} dB)` : ''} |`,
+      `| PAPR | ${m.paprDb.toFixed(4)} dB${!r.target ? '' : r.target.kind === 'percentile'
+        ? ` (target: the level exceeded by 1 loop in ${r.target.oneIn.toLocaleString('en-US')}, ${r.target.value} ± ${r.target.tolDb} dB)`
+        : ` (target ${r.target.value} ± ${r.target.tolDb} dB)`} |`,
       `| Out-of-band power | ${m.oobDbc} dBc |`, `| Matched-filter EVM | ${m.evmDb} dB |`,
       `| SHA-256 | \`${r.identity.sha256}\` |`);
   }

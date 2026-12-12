@@ -2,7 +2,8 @@
  * generate.js: the Generate a Signal page (TODO item 14, step 3).
  *
  * Generation runs in generate-worker.js; this file reads the form, shows
- * the library's reference distribution and a draw estimate, drives the
+ * the library's reference distribution, its measured tail levels (stress
+ * targets by rarity, TODO item 12) and a draw estimate, drives the
  * worker, and offers the file, its recipe, registration (a prefilled
  * GitHub issue) and links that regenerate the signal.
  */
@@ -15,6 +16,8 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   targets: null,        // Map 'order/alpha/nsym' -> {mean, std, trials}
+  tails: null,          // R.parseTails lookup: (params, oneIn) -> level or null
+  oneIn: null,          // the target is the level exceeded by 1 loop in oneIn
   msPerDraw: null,      // for the current configuration
   worker: null,
   timer: null,
@@ -33,8 +36,16 @@ function readParams() {
   };
 }
 function readTarget() {
-  return { kind: 'db', value: Number($('target').value), tolDb: Number($('tol').value) };
+  const value = Number($('target').value), tolDb = Number($('tol').value);
+  const lv = tailLevel(readParams(), state.oneIn);
+  if (lv && Math.abs(Number(lv.value.toFixed(4)) - value) < 1e-9)
+    return { kind: 'percentile', oneIn: state.oneIn, value: value, tolDb: tolDb };
+  return { kind: 'db', value: value, tolDb: tolDb };
 }
+function tailLevel(p, oneIn) {
+  return state.tails && oneIn ? state.tails(p, oneIn) : null;
+}
+const oneInText = (n) => `1 loop in ${n.toLocaleString('en-US')}`;
 function paramErrors(p) {
   return R.checkSC(p, { algorithm: 'mt19937ar', seed: Number($('seed0').value) || 0, column: 1 });
 }
@@ -67,11 +78,19 @@ async function loadTargets() {
 }
 const key = (order, alpha, nsym) => `${order}/${Number(alpha).toFixed(2)}/${nsym}`;
 
-/* No tail levels ("1 loop in N exceeds x dB") are shown: they must be
- * measured (TODO item 12). A Gumbel fit to the mean and std, tried here
- * first, overstated them by 0.1-0.3 dB at 1 in 100 and 0.6-1.5 dB at
- * 1 in 10,000 against 50,000 measured loops: QAM loops have a lighter
- * tail than the extreme-value law. */
+/* Tail levels ("1 loop in N exceeds x dB") come only from the measured
+ * table, never from a fit: an extreme-value (Gumbel) fit to the mean and
+ * std overstates the 1-in-10,000 level by a median of 1 dB (TODO item 12). */
+async function loadTails() {
+  try {
+    const r = await fetch(RAW + R.TAIL_TABLE);
+    if (!r.ok) throw new Error(r.status);
+    state.tails = R.parseTails(await r.text());
+  } catch (e) {
+    state.tails = () => null;
+  }
+  refresh();
+}
 
 function reference(p) {
   if (!state.targets || p.osf !== 4) return null;
@@ -85,6 +104,14 @@ function refresh() {
     (p.osf < 4 ? 'PAPR is measured on the stored samples. Below 4 samples per symbol they miss peaks between samples, so the file\'s analog PAPR can be several tenths of a dB higher.' : '');
   note.classList.toggle('field-error', errs.length > 0);
   $('goBtn').disabled = errs.length > 0;
+
+  // A rarity target follows the configuration: the same rarity, this
+  // configuration's level; dropped where no level is measured.
+  if (state.oneIn) {
+    const lv = tailLevel(p, state.oneIn);
+    if (lv) $('target').value = lv.value.toFixed(4);
+    else if (state.tails) state.oneIn = null;
+  }
 
   const ref = reference(p), block = $('refBlock');
   if (!ref) {
@@ -101,24 +128,80 @@ function refresh() {
       `<dl class="analysis-grid"><div><dt>Mean PAPR</dt><dd>${ref.mean.toFixed(2)} dB</dd></div>` +
       `<div><dt>Std</dt><dd>${ref.std.toFixed(2)} dB</dd></div><div><dt>Loops measured</dt><dd>${ref.trials.toLocaleString()}</dd></div></dl>` +
       `<div class="chip-row">${btn('Library papr=avg', ref.mean)}${refMax ? btn('Library papr=max', refMax.mean) : ''}</div>` +
-      '<p class="analysis-note">For a stress loop, set a target above the mean. How rare a level is (1 loop in 100, 1,000, ...) ' +
-      'is not yet measured for these configurations; the search shows how many draws it took.</p>';
+      tailsHtml(p);
     block.querySelectorAll('[data-target]').forEach(b => b.addEventListener('click', () => {
-      $('target').value = b.dataset.target; updateEstimate();
+      $('target').value = b.dataset.target; state.oneIn = null; updateEstimate();
+    }));
+    block.querySelectorAll('[data-one-in]').forEach(b => b.addEventListener('click', () => {
+      state.oneIn = Number(b.dataset.oneIn);
+      $('target').value = tailLevel(p, state.oneIn).value.toFixed(4);
+      if (!(Number($('tol').value) > 0)) $('tol').value = '0.02';
+      updateEstimate();
     }));
   }
   scheduleTiming(p, errs.length === 0);
   updateEstimate();
 }
 
+/* Stress targets by rarity: the measured levels for this configuration,
+ * as buttons, or why there are none. */
+function tailsHtml(p) {
+  if (state.tails === null) return '<p class="analysis-busy">Loading the measured tail levels&hellip;</p>';
+  const levels = R.TAIL_ONE_IN.map(n => [n, tailLevel(p, n)]);
+  const have = levels.filter(([, lv]) => lv);
+  let h = '<h3>Stress targets by rarity</h3>';
+  if (!have.length) {
+    return h + '<p class="analysis-note">No tail level is measured reliably for loops this long: fewer than ' +
+      `${R.TAIL_MIN_EXCEED} loops of the library's pool exceed even the 1-in-100 level, so its interval is wider ` +
+      'than the tolerance. Set a dB target instead.</p>';
+  }
+  h += '<div class="chip-row">' + have.map(([n, lv]) =>
+    `<button class="chip chip-button" type="button" data-one-in="${n}" ` +
+    `title="95% interval ${lv.lo.toFixed(3)} to ${lv.hi.toFixed(3)} dB, from ${lv.draws.toLocaleString('en-US')} random loops">` +
+    `${oneInText(n)} ${lv.value.toFixed(2)} dB</button>`).join('') + '</div>';
+  const missing = levels.filter(([, lv]) => !lv).map(([n]) => oneInText(n));
+  h += '<p class="analysis-note">The PAPR exceeded by that fraction of random loops of this configuration, measured on ' +
+    `${have[0][1].draws.toLocaleString('en-US')} loops (Code/SC/sc_papr_tails.csv), not fitted.` +
+    (missing.length ? ` ${missing.join(' and ')}: too few loops of the pool exceed it to state it to the tolerance.` : '') + '</p>';
+  return h;
+}
+
+/* Where a dB value sits among the measured levels. */
+function rarityOf(p, v) {
+  const lv = R.TAIL_ONE_IN.map(n => [n, tailLevel(p, n)]).filter(([, l]) => l);
+  if (!lv.length) return '';
+  const above = lv.filter(([, l]) => v >= l.value);
+  if (!above.length) return `below the 1-in-${lv[0][0].toLocaleString('en-US')} level (${lv[0][1].value.toFixed(2)} dB)`;
+  const [n, l] = above[above.length - 1];
+  const next = lv[above.length];
+  return `above the 1-in-${n.toLocaleString('en-US')} level (${l.value.toFixed(2)} dB)` +
+    (next ? `, below 1 in ${next[0].toLocaleString('en-US')} (${next[1].value.toFixed(2)} dB)` : '');
+}
+
 function updateEstimate() {
   const p = readParams(), t = readTarget(), ref = reference(p), el = $('estimate');
+  document.querySelectorAll('#refBlock [data-one-in]').forEach(b => b.setAttribute('aria-pressed',
+    String(t.kind === 'percentile' && Number(b.dataset.oneIn) === t.oneIn)));
   const parts = [];
   if (state.msPerDraw !== null) parts.push(`One draw takes about ${fmtTime(state.msPerDraw)} in this browser`);
   else if (p.nsym > 200000) parts.push('One draw of this length takes seconds');
-  if (ref && t.value > ref.mean + 3 * ref.std)
-    parts.push(`${t.value} dB is ${((t.value - ref.mean) / ref.std).toFixed(1)} std above the mean, so expect a long search`);
-  el.textContent = parts.length ? parts.join('; ') + '.' : '';
+  if (t.kind === 'percentile' && t.tolDb > 0) {
+    const lv = tailLevel(p, t.oneIn);
+    // Draws per loop within ±0.02 dB of the level, counted in the pool;
+    // the window's width scales it for other tolerances.
+    const draws = lv.drawsPerHit * 0.02 / t.tolDb;
+    parts.push(`Target: the level exceeded by ${oneInText(t.oneIn)}, ${lv.value.toFixed(4)} dB ` +
+      `(95% interval ${lv.lo.toFixed(3)} to ${lv.hi.toFixed(3)} dB). Expect about ${Math.round(draws).toLocaleString('en-US')} draws` +
+      (state.msPerDraw !== null ? ` (${fmtTime(draws * state.msPerDraw)})` : '') +
+      ' on average; 1 search in 20 takes over three times that');
+    if (Number($('maxDraws').value) < 3 * draws) parts.push('raise the draw limit, or the search may give up first');
+  } else if (t.value > 0) {
+    const r = rarityOf(p, t.value);
+    if (r) parts.push(`${t.value} dB is ${r}`);
+    else if (ref && t.value > ref.mean + 3 * ref.std)
+      parts.push(`${t.value} dB is ${((t.value - ref.mean) / ref.std).toFixed(1)} std above the mean, so expect a long search`);
+  }
+  el.textContent = parts.length ? parts.join('. ') + '.' : '';
 }
 
 let timingWorker = null, timingKey = '', timingTimer = null;
@@ -216,7 +299,9 @@ function showResult(m, req) {
     : `${p.order}-QAM, exact RRC loop, roll-off ${p.alpha}, ${p.nsym.toLocaleString()} symbols, ${p.osf} samples per symbol.`;
   const rows = [
     ['PAPR', `${me.paprDb.toFixed(3)} dB`],
-    ['Target', rec.target ? `${rec.target.value} ± ${rec.target.tolDb} dB` : 'none'],
+    ['Target', !rec.target ? 'none' : rec.target.kind === 'percentile'
+      ? `${oneInText(rec.target.oneIn)} exceeds ${rec.target.value} dB; ± ${rec.target.tolDb} dB`
+      : `${rec.target.value} ± ${rec.target.tolDb} dB`],
     ['Samples', me.samples.toLocaleString()],
     ['Seed / column', `${id.rng.seed} / ${id.rng.column}`],
     ['Out-of-band', `${me.oobDbc} dBc`],
@@ -334,7 +419,8 @@ async function copy(text, btn) {
 function init() {
   $('seed0').value = randomSeed();
   ['order', 'alpha', 'nsym', 'osf'].forEach(id => $(id).addEventListener('input', refresh));
-  ['target', 'tol', 'maxDraws'].forEach(id => $(id).addEventListener('input', updateEstimate));
+  $('target').addEventListener('input', () => { state.oneIn = null; updateEstimate(); });
+  ['tol', 'maxDraws'].forEach(id => $(id).addEventListener('input', updateEstimate));
   $('seed0').addEventListener('input', refresh);
   $('randSeed').addEventListener('click', () => { $('seed0').value = randomSeed(); refresh(); });
   $('libSeed').addEventListener('click', () => {
@@ -371,6 +457,7 @@ function init() {
   }
   refresh();
   loadTargets();
+  loadTails();
 }
 
 init();
