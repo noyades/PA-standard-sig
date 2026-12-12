@@ -373,8 +373,77 @@
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Self-checks on the bytes written (pa_sc_loop.m's check_file).      */
+
+  /* bytes: float32 LE interleaved I,Q; bits: the loop's bits.
+   * Returns the measurements and a pass flag. Thresholds as in MATLAB:
+   * peak 1 within 1e-6, out-of-band power below -100 dBc, matched-filter
+   * EVM below -100 dB. PAPR is checked against a target by the caller. */
+  function checkLoop(bytes, bits, p) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const L = bytes.byteLength / 8, sps = p.osf, a = p.alpha, M = p.order;
+    const k = Math.round(Math.log2(M)), N = bits.length / k;
+    const yr = new Float64Array(L), yi = new Float64Array(L);
+    for (let i = 0; i < L; i++) { yr[i] = dv.getFloat32(8 * i, true); yi[i] = dv.getFloat32(8 * i + 4, true); }
+    const c = { samples: L, lengthOK: L === N * sps };
+    let pk = 0;
+    for (let i = 0; i < L; i++) pk = Math.max(pk, Math.sqrt(yr[i] * yr[i] + yi[i] * yi[i]));
+    c.peak = pk;
+    c.peakOK = Math.abs(pk - 1) < 1e-6;
+    c.paprDb = paprDb(yr, yi);
+    if (!c.lengthOK) { c.pass = false; return c; }
+
+    const tab = tableFor(L);
+    const Y = fft(Float64Array.from(yr), Float64Array.from(yi), tab);
+    let tot = 0, oob = 0;
+    for (let i = 0; i < L; i++) {
+      const pw = Y.re[i] * Y.re[i] + Y.im[i] * Y.im[i];
+      const f = Math.abs((i - (i >= L / 2 ? L : 0)) / L) * sps;
+      tot += pw;
+      if (f > (1 + a) / 2 + 1e-9) oob += pw;
+    }
+    c.oobDbc = 10 * log10Det(oob / tot + 2.2250738585072014e-308);
+    c.oobOK = c.oobDbc < -100;
+
+    const H = spectrumFor(L, sps, a);
+    const Rr = new Float64Array(L), Ri = new Float64Array(L);
+    for (let i = 0; i < L; i++) { Rr[i] = Y.re[i] * H[i]; Ri[i] = Y.im[i] * H[i]; }
+    const r = ifft(Rr, Ri, tab);
+    const q = qamTable(M);
+    let gnr = 0, gni = 0, gd = 0;
+    const refR = new Float64Array(N), refI = new Float64Array(N);
+    for (let n = 0; n < N; n++) {
+      let v = 0;
+      for (let b = 0; b < k; b++) v = (v << 1) | bits[n * k + b];
+      refR[n] = q.re[v]; refI[n] = q.im[v];
+      const xr = r.re[n * sps], xi = r.im[n * sps];
+      gnr += refR[n] * xr + refI[n] * xi;        // conj(ref) * r
+      gni += refR[n] * xi - refI[n] * xr;
+      gd += refR[n] * refR[n] + refI[n] * refI[n];
+    }
+    const gr = gnr / gd, gi = gni / gd, gm = gr * gr + gi * gi;
+    let e = 0;
+    for (let n = 0; n < N; n++) {
+      const xr = r.re[n * sps], xi = r.im[n * sps];
+      const zr = (xr * gr + xi * gi) / gm, zi = (xi * gr - xr * gi) / gm;   // r / g
+      e += (zr - refR[n]) * (zr - refR[n]) + (zi - refI[n]) * (zi - refI[n]);
+    }
+    c.evmDb = 10 * log10Det(e / gd + 2.2250738585072014e-308);
+    c.evmOK = c.evmDb < -100;
+    c.pass = c.lengthOK && c.peakOK && c.oobOK && c.evmOK;
+    return c;
+  }
+
+  /* FFT lengths the generator accepts: prime factors up to 61. */
+  function lengthSupported(L) {
+    try { factorize(L); return true; } catch (e) { return false; }
+  }
+
   return {
     VERSION: VERSION,
+    checkLoop: checkLoop,
+    lengthSupported: lengthSupported,
     MT19937: MT19937,
     randBits: randBits,
     qamTable: qamTable,

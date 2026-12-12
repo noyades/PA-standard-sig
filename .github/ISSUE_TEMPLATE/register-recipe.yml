@@ -1,0 +1,28 @@
+name: Register a signal recipe
+description: Get a permanent ID for a signal you generated, so a paper can cite it and anyone can regenerate it.
+title: "[recipe] "
+labels: ["recipe"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste the recipe record your generator produced (the signal browser's **Register** button fills this in for you).
+        The library never stores the signal itself. A workflow regenerates it from the recipe, checks that it matches
+        the recorded SHA-256 and passes the signal checks, and replies here with its ID. The ID becomes permanent when
+        the registry pull request is merged. Only single-carrier (`family: sc`) recipes can be registered so far.
+        See [registry/README.md](https://github.com/noyades/PA-standard-sig/blob/main/registry/README.md).
+  - type: textarea
+    id: record
+    attributes:
+      label: Recipe record
+      description: The JSON record, unchanged.
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public record
+      options:
+        - label: I understand the recipe, its ID and this issue are public and permanent.
+          required: true

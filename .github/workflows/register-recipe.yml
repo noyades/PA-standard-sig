@@ -1,0 +1,89 @@
+name: Register signal recipe
+
+# Verifies a signal recipe submitted through the "Register a signal recipe"
+# issue form (TODO item 14). The file is regenerated from the recipe's
+# identity alone with docs/sc-gen.js; if its hash, ID, target and signal
+# checks all hold, the record is proposed for registry/ in a pull request
+# and the result is posted on the issue. A maintainer's merge makes the ID
+# permanent.
+#
+# The issue body is untrusted. It reaches the verifier only through an
+# environment variable, is parsed as JSON and checked against fixed limits;
+# the ID used for branch and file names is checked against ^pasig-sc-[0-9a-f]{12}$.
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: register-recipe-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: contains(github.event.issue.labels.*.name, 'recipe')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify recipe
+        id: verify
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node --max-old-space-size=4096 scripts/pasig_recipe.js verify \
+            --issue-body-env ISSUE_BODY --registry registry --write \
+            --commit "$GITHUB_SHA" --run-url "$RUN_URL" --issue "$ISSUE_NUMBER" \
+            --comment "$RUNNER_TEMP/comment.md" || true
+
+      - name: Open registry pull request
+        if: steps.verify.outputs.status == 'new'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECIPE_ID: ${{ steps.verify.outputs.id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          [[ "$RECIPE_ID" =~ ^pasig-sc-[0-9a-f]{12}$ ]] || { echo "bad id"; exit 1; }
+          branch="registry/$RECIPE_ID"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "A pull request branch for $RECIPE_ID already exists." >> "$RUNNER_TEMP/comment.md"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "registry/sc/$RECIPE_ID.json"
+          git commit -m "Register signal recipe $RECIPE_ID" -m "Verified by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID for #$ISSUE_NUMBER."
+          git push origin "$branch"
+          url=$(gh pr create --head "$branch" --base "${{ github.event.repository.default_branch }}" \
+            --title "Register signal recipe $RECIPE_ID" \
+            --body "Adds \`registry/sc/$RECIPE_ID.json\`, verified by the register-recipe workflow. Closes #$ISSUE_NUMBER.")
+          printf '\nRegistry pull request: %s\n' "$url" >> "$RUNNER_TEMP/comment.md"
+
+      - name: Comment on the issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -f "$RUNNER_TEMP/comment.md" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "The recipe check did not run to completion; see the workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi

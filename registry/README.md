@@ -1,0 +1,48 @@
+# Signal recipe registry
+
+Every file here is a **recipe**: everything needed to regenerate one signal byte for byte, plus the SHA-256 of those bytes. The signals themselves are not stored. Each recipe has a permanent ID, such as `pasig-sc-a73e18dbb31b`, that a paper can cite and anyone can check.
+
+The registry is archived with every Zenodo release of the library, so an ID stays resolvable without GitHub. Cite it as:
+
+> Signal `pasig-sc-a73e18dbb31b`, PA Standard Signal Library recipe registry, doi:[10.5281/zenodo.24826973](https://doi.org/10.5281/zenodo.24826973).
+
+## Record format
+
+```json
+{
+  "id": "pasig-sc-a73e18dbb31b",
+  "identity": {
+    "schema": 1,
+    "family": "sc",
+    "format": "f32le-iq-peak1",
+    "params": { "order": 64, "alpha": 0.25, "nsym": 1000, "osf": 4 },
+    "rng": { "algorithm": "mt19937ar", "seed": 64258589, "column": 17 },
+    "sha256": "8d8bfd9d769cb916fb724f4bd283e79f25215dffa5378dc004a33aa0aabf6d16"
+  },
+  "target": { "kind": "db", "value": 6.3182, "tolDb": 0.02 },
+  "measured": { "paprDb": 6.320382, "samples": 4000, "peak": 0.999999994, "oobDbc": -153.2, "evmDb": -157.6 },
+  "generator": { "module": "docs/sc-gen.js", "version": "1.0.0", "commit": "<git commit>" },
+  "verified": { "date": "2026-12-11", "run": "<workflow run URL>", "issue": 0 }
+}
+```
+
+- **`identity`** is what determines the file: the signal family and its parameters, the random-number generator state, the output format, and the hash of the output. For `sc` the signal is a Gray-coded square QAM loop of `nsym` symbols at `osf` samples per symbol, shaped by the exact root-raised-cosine spectrum of the loop with roll-off `alpha` (as [Code/SC/pa_sc_loop.m](../Code/SC/pa_sc_loop.m)); the bits are MATLAB's `randi(RandStream('mt19937ar','Seed',seed), [0 1], nsym*log2(order), column)`, last column. The format `f32le-iq-peak1` is float32 little-endian interleaved I,Q, peak-normalized to 1.0. The symbol rate is the playback sample rate divided by `osf`.
+- **`id`** is `pasig-<family>-` followed by the first 12 hex digits of the SHA-256 of the identity serialized with the JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)). Only the identity is hashed. The same file has the same ID whoever generates it, whatever target they asked for and whichever generator version wrote it.
+- **`target`**, **`measured`**, **`generator`** and **`verified`** record what was asked for, what the verifying run measured, which code wrote the file and when and where it was verified. The measurements are recomputed by the verifier; a submitter's own numbers are never copied in.
+
+## How a recipe is registered
+
+1. Generate a signal in the [signal browser](https://noyades.github.io/PA-standard-sig/) or with `node scripts/pasig_recipe.js make ...`, which prints the record.
+2. Open a [Register a signal recipe](https://github.com/noyades/PA-standard-sig/issues/new?template=register-recipe.yml) issue with the record.
+3. The [register-recipe workflow](../.github/workflows/register-recipe.yml) regenerates the file from the identity alone with [docs/sc-gen.js](../docs/sc-gen.js) and checks: the SHA-256, the ID, the PAPR against the target, the peak, out-of-band power below −100 dBc and matched-filter EVM below −100 dB. It replies on the issue and opens a pull request adding the record here.
+4. A maintainer merges the pull request; the ID is then permanent.
+
+## How to regenerate a signal from its ID
+
+```sh
+node scripts/pasig_recipe.js verify registry/sc/pasig-sc-a73e18dbb31b.json
+node scripts/pasig_recipe.js make --order 64 --alpha 0.25 --nsym 1000 --osf 4 \
+     --seed 64258589 --column 17 --bin signal.bin
+```
+
+`verify` regenerates the file and checks it against the record; `make --bin` writes it. Any JavaScript engine writes the same bytes: the generator uses only exactly rounded arithmetic on the signal path (see the header of [docs/sc-gen.js](../docs/sc-gen.js)). The JavaScript generator is the reference for a recipe's hash; MATLAB's `pa_sc_loop.m` agrees to within one float32 step at full scale (byte-identical for 212 of the 250 published SC files; [Validation/sc_js_port.csv](../Validation/sc_js_port.csv)).
