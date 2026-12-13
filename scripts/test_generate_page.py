@@ -13,14 +13,15 @@ registry holds one record, built at start-up with scripts/pasig_recipe.js
 
 Checks: the reference distribution and timing; the library seed and target
 reproduce the published file byte for byte; download, registration link,
-recipe link and ?id= round trips; unknown IDs and tampered recipes are
+recipe link and ?id= round trips; the peak's sample index; the measuring
+note shown for a rare-peak loop and not for a typical one; unknown IDs and tampered recipes are
 rejected; measured tail levels offered as rarity targets, a 1-in-1,000
 search and its record and link, the rarity following the configuration
 (100 / 10k / 100k / 1M symbols); a dB target placed among the levels;
 an unsupported length; Stop; no page errors. Takes about a minute.
 Exit status 0 when every check passes.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile, time, socket
+import argparse, array, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, socket
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -107,6 +108,10 @@ try:
         data = Path(d.value.path()).read_bytes()
         check("downloaded bytes == published file", hashlib.sha256(data).hexdigest() == hashlib.sha256(PUB.read_bytes()).hexdigest(),
               d.value.suggested_filename)
+        iq = array.array("f", data)
+        k = max(range(len(iq) // 2), key=lambda i: iq[2 * i] ** 2 + iq[2 * i + 1] ** 2)
+        check("peak row names the file's largest sample", f"sample {k:,} (symbol {k // 4:,})" in pg.inner_text("#resultGrid"), f"sample {k}")
+        check("no measuring note for a typical loop", pg.is_hidden("#measureNote"))
         pg.click("#register")
         url = pg.evaluate("window.__opened[0]")
         check("register URL uses the issue form", "template=register-recipe.yml" in url and "record=" in url and "pasig-sc-a73e18dbb31b" in url,
@@ -177,6 +182,11 @@ try:
         papr = float(grid.split("PAPR")[1].split("dB")[0].strip())
         check("1-in-1,000 loop within tolerance", abs(papr - 7.7148) <= 0.021, f"got {papr}")
         check("result shows the rarity", "1 loop in 1,000 exceeds 7.7148 dB" in grid, grid.replace("\n", " ")[:200])
+        note = pg.inner_text("#measureNote") if pg.is_visible("#measureNote") else ""
+        peak_at = (re.search(r"sample [\d,]+ \(symbol [\d,]+\)", grid) or re.search("$", "")).group(0)
+        check("measuring note shown for a rare-peak loop, at its peak",
+              "Measuring it." in note and peak_at and peak_at in note and "without crest-factor reduction" in note
+              and pg.get_attribute("#measureNote a", "href").endswith("#generate-a-signal"), peak_at)
         recj = json.loads(pg.text_content("#recipeJson"))
         check("record target is a percentile", recj["target"] == {"kind": "percentile", "oneIn": 1000, "value": 7.7148, "tolDb": 0.02}, str(recj["target"]))
         if SHOTS: pg.screenshot(path=str(SHOTS / "gen_percentile.png"), full_page=True)
