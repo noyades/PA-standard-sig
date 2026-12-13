@@ -36,6 +36,12 @@ jobs:
       - name: Build Signal Manifest
         run: python scripts/build_manifest.py
 
+      # Fails the deploy when an entry links to a missing or uncommitted
+      # file, a committed .bin is left out of the catalog, or two entries
+      # cannot be told apart by the browser's filters (TODO item 7).
+      - name: Check Signal Catalog
+        run: python scripts/check_catalog.py
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
