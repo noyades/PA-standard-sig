@@ -307,6 +307,8 @@ function showResult(m, req) {
     ['Out-of-band', `${me.oobDbc} dBc`],
     ['Matched-filter EVM', `${me.evmDb} dB`],
   ];
+  const peak = m.bytes ? peakSample(m.bytes) : -1;
+  if (peak >= 0) rows.push(['Peak', `sample ${peak.toLocaleString()} (symbol ${Math.floor(peak / p.osf).toLocaleString()}), counting from 0`]);
   if (m.draws) rows.push(['Draws', `${m.draws.toLocaleString()} in ${fmtTime(m.ms)}`]);
   rows.push(['SHA-256', `<code title="${id.sha256}">${id.sha256.slice(0, 16)}&hellip;</code>`]);
   $('resultGrid').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -317,11 +319,43 @@ function showResult(m, req) {
     `f<sub>s</sub>/${p.osf} and the occupied bandwidth (1+&alpha;)&middot;f<sub>s</sub>/${p.osf}. ` +
     `<strong>Citing it.</strong> The ID follows from the recipe, so anyone regenerating it gets the same ID; ` +
     `it becomes permanent when the recipe is registered.`;
+  const rare = isRarePeak(rec);
+  $('measureNote').hidden = !rare;
+  $('measureNote').innerHTML = rare ? measuringNote(peak, p.osf) : '';
   const pub = { id: rec.id, identity: rec.identity, target: rec.target, measured: rec.measured, generator: rec.generator };
   if (rec.verified) pub.verified = rec.verified;
   $('recipeJson').textContent = JSON.stringify(pub, null, 2);
   $('result').hidden = false;
   setResultButtons(m.ok);
+}
+
+/* Index of the sample with the largest magnitude (the one at 1.0). */
+function peakSample(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let best = -1, at = -1;
+  for (let i = 0, n = bytes.byteLength >> 3; i < n; i++) {
+    const re = dv.getFloat32(8 * i, true), im = dv.getFloat32(8 * i + 4, true);
+    const m2 = re * re + im * im;
+    if (m2 > best) { best = m2; at = i; }
+  }
+  return at;
+}
+
+/* A rarity target, or a PAPR at or above the measured 1-in-100 level. */
+function isRarePeak(rec) {
+  if (rec.target && rec.target.kind === 'percentile') return true;
+  const lv = tailLevel(rec.identity.params, R.TAIL_ONE_IN[0]);
+  return Boolean(lv) && rec.measured.paprDb >= lv.value - (rec.target ? rec.target.tolDb : 0);
+}
+
+function measuringNote(peak, osf) {
+  const where = peak >= 0 ? `sample ${peak.toLocaleString()} (symbol ${Math.floor(peak / osf).toLocaleString()})` : 'its largest sample';
+  return `<strong>Measuring it.</strong> This is a rare-peak loop: it differs from a typical loop only near its peak, at ${where}. ` +
+    'EVM or ACLR averaged over the whole loop dilutes the error there among all the other symbols. ' +
+    'Align the captured output with the file, then report, beside the whole-loop figures: the EVM of the few symbols either side of the peak, ' +
+    'the gain compression at the peak itself, and the error of the symbols just after it compared with symbols far from it, which shows memory effects. ' +
+    'The loop is meant for a PA, or a PA with DPD, measured without crest-factor reduction. ' +
+    `<a href="https://github.com/${REPO.owner}/${REPO.name}#generate-a-signal">More in the README</a>.`;
 }
 
 function checksBlock(ok, errors, isVerify) {
