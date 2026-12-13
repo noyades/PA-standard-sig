@@ -33,6 +33,13 @@ The site also has short guides:
 
 The Generate page makes a single-carrier QAM loop in your browser, at a PAPR you choose or at a stated rarity: the PAPR exceeded by only 1 random loop in 100, 1,000 or 10,000 of that configuration, measured in [sc_papr_tails.csv](Code/SC/sc_papr_tails.csv). Such loops stress a PA with the rare peaks that the library's typical-PAPR files do not. The library stores only the signal's recipe, which regenerates the same bytes, under a permanent ID you can cite; see [registry/README.md](registry/README.md).
 
+**Measuring a rare-peak signal.** Measure around the peak, not over the whole file. A rare-peak loop differs from a typical one only near its largest peak. EVM or ACLR averaged over the whole loop dilutes the error there among all the other symbols. For example, suppose the 10 symbols around the peak of a 1,000-symbol loop reach −25 dB EVM while the rest stay at −40 dB. The whole-loop EVM is still −38.8 dB, as if the peak were harmless. Instead:
+
+- **Find the peak.** Every generated loop is scaled so its largest sample has magnitude 1, so the peak is the sample with the largest |x|. Align the captured output with the file before measuring.
+- **Measure in a window around it.** Report the EVM of the few symbols either side of the peak (the RRC pulse spreads one peak over several symbols) and the gain compression at the peak sample itself, next to the same figures for the whole loop.
+- **Measure the recovery.** Report the error of the symbols just after the peak, compared with symbols far from it. A PA with memory effects (bias-network droop, charge trapping) can stay degraded after the peak has passed, and DPD trained on typical signals may not correct it.
+- **State the conditions.** Deployed transmitters commonly apply crest-factor reduction (CFR), clipping peaks to about 7–8 dB PAPR, so these loops will not reach a PA there. They are validation signals for a PA, or a PA with DPD, measured without CFR. Say so when reporting results.
+
 **Browser support.** The page has been tested in Microsoft Edge (Chromium), and its generator in Node.js; both use the V8 JavaScript engine. It has not yet been tested in Firefox or Safari. The generator is built to produce identical bytes in every engine: it uses only exactly rounded arithmetic on the signal path, not the engine's own `sin`, `cos` or `log`. Until that is confirmed in Firefox and Safari, use a Chromium-based browser (Chrome or Edge) for signals you intend to register or cite. A difference would not go unnoticed: regenerating a recipe checks the file against its recorded SHA-256, and registration regenerates the file independently in Node.js.
 
 Site source: [docs/](docs)
