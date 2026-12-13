@@ -2,7 +2,7 @@
 
 Planned work for the signal library and the [interactive signal browser](https://noyades.github.io/PA-standard-sig/). Items keep their original numbering so they can be referenced directly; they are grouped by theme rather than by priority.
 
-Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day. Item 10 was completed on 2026-12-09 and item 11 on 2026-12-10. Items 12–14 were added on 2026-12-11.
+Notes marked **Current state** were verified against the repository on 2026-08-26 and should be re-checked before acting on them. Items 1, 2 and 3 carry a **Built** note describing what shipped on 2026-08-30 and what is still open. Items 7 and 9 were re-checked on 2026-10-19, and item 7 was completed on 2026-12-13; item 9 was completed on 2026-11-27. Item 10 carries a **Prototype** note (2026-11-29) and the **Decisions** taken from it (2026-11-30); item 11 carries a **Prototype** note (2026-12-06) and its **Decisions** (2026-12-08). Both carry a **Pilot-share rerun** (2026-12-08); item 10's pulse shape and both pilot axes were settled that day. Item 10 was completed on 2026-12-09 and item 11 on 2026-12-10. Items 12–14 were added on 2026-12-11.
 
 ## Summary
 
@@ -14,7 +14,7 @@ Notes marked **Current state** were verified against the repository on 2026-08-2
 | 6 | Parse-signal app | Portal | 1 |
 | 4 | Resample to a user-supplied sig-gen sample rate and desired bandwidth | Instrument workflow | — |
 | 5 | Per-instrument upload instructions for R&S and Keysight VSGs | Instrument workflow | — |
-| 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (UI fixed; CI check open) |
+| 7 | Not all SC signals are downloadable from the web app | Catalog integrity | — (done 2026-12-13: UI fixed, CI check added) |
 | 8 | Custom SC naming convention to mirror the MC convention | Naming | — (done) |
 | 9 | Drop `GI` from the MC naming convention, note it in the README | Naming | — (done 2026-11-27) |
 | 10 | Speculative OTFS signals | Speculative waveforms | — (done 2026-12-09) |
@@ -141,15 +141,23 @@ Submission travels by hand, because the site is static and has no upload endpoin
 
 **Goal.** Verify that every catalog entry resolves to a real, downloadable file, and fix those that do not.
 
-**Current state.** All three problems found on 2026-08-26 are fixed (the last on 2026-10-24); the CI check is not started. Re-checked 2026-10-19:
+**Current state.** All three problems found on 2026-08-26 are fixed (the last on 2026-10-24); the CI check was added on 2026-12-13 (see **Check** below). Re-checked 2026-10-19:
 
 1. **Fixed 2026-10-24: most SC entries were unreachable through the UI.** The browser now has Sequence Length and PAPR Variant selectors (the latter from the `paprVariant` field item 8 added), and every one of the 250 SC entries is the single match for its modulation / roll-off / length / variant combination. Original finding: All 625 SC entries in `docs/manifest.json` point at files that exist on disk *and* are committed to git, so the download links themselves are sound. The problem is the filter set: [docs/app.js:63](docs/app.js#L63) defines the SC facets as `["modulation", "rolloff", "filterType"]` only. There is no selector for symbol length (100 / 1k / 10k / 100k / 1M) or for the `PAPR_average` vs `PAPR_max` variant, even though the manifest carries `symbols`. That is 25 addressable combinations covering 625 entries, so the great majority cannot be selected.
 2. **Fixed: the 16 WiFi 5 160 MHz entries that pointed at missing files.** The `wifi5_..._7.617188e+00MB.bin` files were regenerated through [Code/WiFi/papr_fit_airtime.m](Code/WiFi/papr_fit_airtime.m) at real 4 and 8 MB sizes (`wifi5_mcs=N_bw=160_osf=2_4MB.bin`) and the malformed ones are gone.
 3. **Fixed: WiFi 6 and WiFi 7 signals not committed.** All 96 WiFi 6 and 140 WiFi 7 files are tracked.
 
-A fourth failure of the same kind was found and fixed on 2026-10-19: [scripts/build_manifest.py](scripts/build_manifest.py) silently skipped any `.bin` its filename patterns did not recognise. That dropped the 28 WiFi 7 320 MHz files (fractional `osf=1.875`) and every 5G NR file. Both are now parsed, but the builder still skips an unrecognised filename without saying so.
+A fourth failure of the same kind was found and fixed on 2026-10-19: [scripts/build_manifest.py](scripts/build_manifest.py) silently skipped any `.bin` its filename patterns did not recognise. That dropped the 28 WiFi 7 320 MHz files (fractional `osf=1.875`) and every 5G NR file. Both are now parsed, but the builder still skips an unrecognised filename without saying so; since 2026-12-13 the catalog check fails on it instead.
 
 **Notes.** Add a CI step to [.github/workflows/pages.yml](.github/workflows/pages.yml) that fails when a manifest `data_file` is missing from disk or absent from the committed tree, and that warns, or fails, when a `.bin` under `Signals/` matches no pattern in `build_manifest.py`. The first converts "a user reports a broken download" into a failing build; the second would have caught the 320 MHz and 5G omissions above.
+
+**Check (2026-12-13).** [scripts/check_catalog.py](scripts/check_catalog.py) runs in [pages.yml](.github/workflows/pages.yml) after the manifest is built, so a failure stops the deploy. It fails when:
+- a `data_file`, figure or `speculativeReadme` path is missing, empty, or not in `git ls-files` under exactly that name (raw.githubusercontent.com is case-sensitive);
+- a committed `.bin` under `Signals/` is the `data_file` of no entry. This is what catches a filename the builder's patterns do not recognise, without repeating those patterns;
+- an entry with a `data_file` has no PAPR, meaning the builder could not read the file;
+- two entries of one class and family share every filter value in `docs/app.js` (or an SC entry lacks `symbols` or `paprVariant`). The browser shows only the first match, so the second could never be selected.
+
+On the current tree it passes: 2,551 entries, 2,549 data files, 2,270 figure links, every committed `.bin` listed, every entry selectable. Each check was confirmed against a manifest with faults planted for it (missing file, case-changed path, dropped entry, duplicate filter values, missing field, missing PAPR, uncommitted file, missing figure). It runs on pushes to `main` only, not on pull requests, because building the manifest reads every signal file. `python scripts/check_catalog.py` runs it locally against the committed manifest.
 
 **Done when.** Every manifest entry is reachable through the UI and resolves to a committed file, and a check exists to keep it that way.
 
