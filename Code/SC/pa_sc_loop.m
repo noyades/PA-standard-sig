@@ -140,7 +140,9 @@ function make_tails(opt, tailsCsv, targetsCsv)
 % configuration, so an interrupted run keeps what it finished; a rerun
 % skips configurations already there with the same number of draws.
 sps = 4;
-draws = containers.Map({100, 1e3, 1e4, 1e5, 1e6}, {1e6, 1e6, 1e5, 1e4, 1e3});
+% 100k and 1M were 1e4 and 1e3 loops until 2026-12-15; at those sizes only
+% about 10 loops exceed 1 in 1,000 (100k) and 1 in 100 (1M).
+draws = containers.Map({100, 1e3, 1e4, 1e5, 1e6}, {1e6, 1e6, 1e5, 1e5, 1e4});
 levels = [0.99 0.999 0.9999];
 names = {'p99', 'p99_9', 'p99_99'};
 minExceed = 10;      % report a level only if at least this many loops exceed it

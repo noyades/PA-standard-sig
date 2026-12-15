@@ -17,7 +17,7 @@ recipe link and ?id= round trips; the peak's sample index; the measuring
 note shown for a rare-peak loop and not for a typical one; unknown IDs and tampered recipes are
 rejected; measured tail levels offered as rarity targets, a 1-in-1,000
 search and its record and link, the rarity following the configuration
-(100 / 10k / 100k / 1M symbols); a dB target placed among the levels;
+(100 / 10k / 100k / 1M symbols, and an unmeasured roll-off); a dB target placed among the levels;
 an unsupported length; Stop; no page errors. Takes about a minute.
 Exit status 0 when every check passes.
 """
@@ -211,11 +211,16 @@ try:
         pg.fill("#nsym", "10000"); pg.dispatch_event("#nsym", "input")
         check("10k: two chips", pg.locator("#refBlock [data-one-in]").count() == 2)
         pg.fill("#nsym", "100000"); pg.dispatch_event("#nsym", "input")
-        check("100k: one chip; 1 in 1,000 dropped", pg.locator("#refBlock [data-one-in]").count() == 1
-              and "1 loop in 1,000" not in pg.inner_text("#estimate"), pg.inner_text("#estimate"))
+        check("100k: two chips, 1 in 1,000 kept", pg.locator("#refBlock [data-one-in]").count() == 2
+              and "1 loop in 1,000" in pg.inner_text("#estimate"), pg.inner_text("#estimate"))
         pg.fill("#nsym", "1000000"); pg.dispatch_event("#nsym", "input")
-        check("1M: no chips, explained", pg.locator("#refBlock [data-one-in]").count() == 0 and "No tail level" in pg.inner_text("#refBlock"))
+        check("1M: one chip; 1 in 1,000 dropped", pg.locator("#refBlock [data-one-in]").count() == 1
+              and "1 loop in 1,000" not in pg.inner_text("#estimate"), pg.inner_text("#estimate"))
         pg.fill("#nsym", "1000"); pg.dispatch_event("#nsym", "input")
+        pg.fill("#alpha", "0.3"); pg.dispatch_event("#alpha", "input")
+        check("unmeasured roll-off: no chips, explained", pg.locator("#refBlock [data-one-in]").count() == 0
+              and "No reference distribution for this configuration" in pg.inner_text("#refBlock"), pg.inner_text("#refBlock").replace("\n", " ")[:160])
+        pg.fill("#alpha", "0.25"); pg.dispatch_event("#alpha", "input")
         pg.fill("#target", "7.5"); pg.dispatch_event("#target", "input")
         check("typing a dB value unmarks the chips", pg.locator("#refBlock [aria-pressed='true']").count() == 0)
         est = pg.inner_text("#estimate")
