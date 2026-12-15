@@ -151,9 +151,9 @@ function tailsHtml(p) {
   const have = levels.filter(([, lv]) => lv);
   let h = '<h3>Stress targets by rarity</h3>';
   if (!have.length) {
-    return h + '<p class="analysis-note">No tail level is measured reliably for loops this long: fewer than ' +
-      `${R.TAIL_MIN_EXCEED} loops of the library's pool exceed even the 1-in-100 level, so its interval is wider ` +
-      'than the tolerance. Set a dB target instead.</p>';
+    return h + '<p class="analysis-note">No tail level is measured for this configuration. The table covers the ' +
+      "library's orders and roll-offs (0.05 to 0.45 in steps of 0.1) at 100 to 1M symbols and 4 samples per symbol, " +
+      `and states a level only where at least ${R.TAIL_MIN_EXCEED} loops of its pool exceed it. Set a dB target instead.</p>`;
   }
   h += '<div class="chip-row">' + have.map(([n, lv]) =>
     `<button class="chip chip-button" type="button" data-one-in="${n}" ` +
