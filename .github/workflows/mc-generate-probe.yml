@@ -1,0 +1,167 @@
+# Probe for TODO item 14 (WiFi and NR served through the Action): can a
+# hosted runner install MATLAB with the WLAN Toolbox, run the library's own
+# WiFi generator, and how long does one file take?
+#
+# It regenerates one library configuration with Code/WiFi/pa_wifi_<std>.m
+# and runs Code/WiFi/validate_wifi_file.m on both the new file and the
+# published one. WiFi files record no payload seed, so the new file is not
+# expected to equal the published one byte for byte; it must pass the same
+# validation (PAPR within 0.06 dB of the target, preamble exact, decode, EVM).
+# The step durations in the run are the timing result.
+#
+# Run it from the Actions tab (Run workflow) or:
+#   gh workflow run mc-generate-probe.yml -f std=he -f mcs=7 -f bw=80 -f mb=4
+# Manual runs need the file on the default branch; until then a push to the
+# probe branch runs it with the defaults below.
+
+name: MC Generation Probe
+
+on:
+  push:
+    branches: [mc-actions-probe]
+    paths: ['.github/workflows/mc-generate-probe.yml']
+  workflow_dispatch:
+    inputs:
+      std:
+        description: 'WiFi standard'
+        type: choice
+        options: [he, eht, vht, ht]
+        default: he
+      mcs:
+        description: 'MCS'
+        default: '7'
+      bw:
+        description: 'Bandwidth, MHz'
+        default: '80'
+      mb:
+        description: 'File size, MB (4 or 8)'
+        default: '4'
+      release:
+        description: 'MATLAB release'
+        default: 'R2026a'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      # inputs are empty on a push run, so the defaults are repeated here.
+      STD: ${{ inputs.std || 'he' }}
+      MCS: ${{ inputs.mcs || '7' }}
+      BW: ${{ inputs.bw || '80' }}
+      MB: ${{ inputs.mb || '4' }}
+      REL: ${{ inputs.release || 'R2026a' }}
+    steps:
+      - name: Check Out Code Only
+        uses: actions/checkout@v4
+        with:
+          # Code/WiFi plus the files directly in Code/ (plot_generic.m);
+          # the published signal is fetched by itself below.
+          sparse-checkout: |
+            Code/WiFi
+          filter: blob:none
+
+      - name: Resolve Configuration
+        id: cfg
+        run: |
+          case "$STD" in
+            ht)  gen=4; dir='802.11N (WiFi4)' ;;
+            vht) gen=5; dir='802.11AC (WiFi5)' ;;
+            he)  gen=6; dir='802.11AX (WiFi6)' ;;
+            eht) gen=7; dir='802.11BE (WiFi7)' ;;
+            *) echo "Unknown standard $STD"; exit 1 ;;
+          esac
+          for v in "$MCS" "$BW" "$MB"; do
+            [[ "$v" =~ ^[0-9]+$ ]] || { echo "Not a number: $v"; exit 1; }
+          done
+          sigdir="Signals/Multi Carrier/WiFi/$dir"
+          pub=$(git ls-files "$sigdir" | grep -E "/wifi${gen}_mcs=${MCS}_bw=${BW}_osf=[0-9.]+_${MB}MB\.bin$" || true)
+          if [ -z "$pub" ]; then
+            echo "No published file for wifi$gen MCS $MCS ${BW} MHz ${MB} MB."; exit 1
+          fi
+          name=$(basename "$pub")
+          mkdir -p published
+          git show "HEAD:$pub" > "published/$name"
+          echo "script=Code/WiFi/pa_wifi_$STD.m" >> "$GITHUB_OUTPUT"
+          echo "sigdir=$sigdir" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -l published
+
+      - name: Set Up MATLAB
+        uses: matlab-actions/setup-matlab@v2
+        with:
+          release: ${{ env.REL }}
+          products: >
+            WLAN_Toolbox
+            Communications_Toolbox
+            Signal_Processing_Toolbox
+
+      - name: Generate
+        uses: matlab-actions/run-command@v2
+        env:
+          PAPR_RUN_GEN: '1'
+          PAPR_MCS: ${{ env.MCS }}
+          PAPR_BW: ${{ env.BW }}
+          PAPR_MB: ${{ env.MB }}
+          PAPR_GEN_PLOT: '0'
+        with:
+          command: run('${{ steps.cfg.outputs.script }}')
+
+      - name: Validate New and Published Files
+        uses: matlab-actions/run-command@v2
+        env:
+          NEW_BIN: ${{ steps.cfg.outputs.sigdir }}/${{ steps.cfg.outputs.name }}
+          PUB_BIN: published/${{ steps.cfg.outputs.name }}
+        with:
+          command: |
+            addpath('Code/WiFi'); addpath('Code');
+            fprintf('MATLAB %s\n', version);
+            rNew = validate_wifi_file(getenv('NEW_BIN'));
+            rPub = validate_wifi_file(getenv('PUB_BIN'));
+            rNew.which = 'regenerated'; rPub.which = 'published';
+            f = union(fieldnames(rNew), fieldnames(rPub), 'stable');
+            for k = 1:numel(f)
+              if ~isfield(rNew, f{k}), rNew.(f{k}) = ''; end
+              if ~isfield(rPub, f{k}), rPub.(f{k}) = ''; end
+            end
+            rPub = orderfields(rPub, rNew);
+            T = struct2table([rNew; rPub], 'AsArray', true);
+            T = T(:, [{'which'}, setdiff(T.Properties.VariableNames, {'which'}, 'stable')]);
+            writetable(T, 'probe_validation.csv');
+            disp(T);
+            if ~rNew.pass
+              error('probe:Validation', 'The regenerated file failed: %s', rNew.failures);
+            end
+
+      - name: Summary
+        if: always()
+        env:
+          NAME: ${{ steps.cfg.outputs.name }}
+        run: |
+          {
+            echo "## MC generation probe: $NAME (MATLAB $REL)"
+            echo
+            echo "Step durations are in the run's job view; validation rows below."
+            echo
+            if [ -f probe_validation.csv ]; then
+              echo '```'
+              cat probe_validation.csv
+              echo '```'
+            else
+              echo "No validation table (an earlier step failed)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mc-probe-${{ env.STD }}-mcs${{ env.MCS }}-bw${{ env.BW }}-${{ env.MB }}MB
+          path: |
+            ${{ steps.cfg.outputs.sigdir }}/${{ steps.cfg.outputs.name }}
+            probe_validation.csv
+          if-no-files-found: warn
+          retention-days: 7
