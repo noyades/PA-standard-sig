@@ -1,18 +1,18 @@
 # Probe for TODO item 14 (WiFi and NR served through the Action): can a
-# hosted runner install MATLAB with the WLAN Toolbox, run the library's own
-# WiFi generator, and how long does one file take?
+# hosted runner install MATLAB with the WLAN and 5G Toolboxes, run the
+# library's own generators, and how long does one file take?
 #
-# It regenerates one library configuration with Code/WiFi/pa_wifi_<std>.m
-# and runs Code/WiFi/validate_wifi_file.m on both the new file and the
-# published one. WiFi files record no payload seed, so the new file is not
-# expected to equal the published one byte for byte; it must pass the same
-# validation (PAPR within 0.06 dB of the target, preamble exact, decode, EVM).
-# The step durations in the run are the timing result.
+# Each case regenerates one library configuration with the generator that
+# made it (Code/WiFi/pa_wifi_<std>.m or Code/5G/pa_5G_dl.m) and runs the
+# library validator (validate_wifi_file or validate_5g_file) on both the new
+# file and the published one. The new file is not expected to equal the
+# published one byte for byte: WiFi files record no seed, and the generators
+# draw a fresh one. It must pass the same validation. The step durations in
+# each job are the timing result.
 #
-# Run it from the Actions tab (Run workflow) or:
-#   gh workflow run mc-generate-probe.yml -f std=he -f mcs=7 -f bw=80 -f mb=4
-# Manual runs need the file on the default branch; until then a push to the
-# probe branch runs it with the defaults below.
+# A push to the probe branch runs the heaviest cases (matrix below). A
+# manual run (Actions tab, or gh workflow run mc-generate-probe.yml -f ...)
+# runs one chosen case; manual runs need the file on the default branch.
 
 name: MC Generation Probe
 
@@ -22,17 +22,20 @@ on:
     paths: ['.github/workflows/mc-generate-probe.yml']
   workflow_dispatch:
     inputs:
-      std:
-        description: 'WiFi standard'
+      kind:
+        description: 'Signal family'
         type: choice
-        options: [he, eht, vht, ht]
-        default: he
+        options: [wifi-he, wifi-eht, wifi-vht, wifi-ht, nr-dl]
+        default: wifi-he
       mcs:
         description: 'MCS'
         default: '7'
       bw:
         description: 'Bandwidth, MHz'
         default: '80'
+      scs:
+        description: 'Subcarrier spacing, kHz (NR only)'
+        default: '30'
       mb:
         description: 'File size, MB (4 or 8)'
         default: '4'
@@ -44,67 +47,123 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      cases: ${{ steps.m.outputs.cases }}
+    steps:
+      - name: Choose Cases
+        id: m
+        env:
+          EVENT: ${{ github.event_name }}
+          KIND: ${{ inputs.kind }}
+          MCS: ${{ inputs.mcs }}
+          BW: ${{ inputs.bw }}
+          SCS: ${{ inputs.scs }}
+          MB: ${{ inputs.mb }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            for v in "$MCS" "$BW" "$SCS" "$MB"; do
+              [[ "$v" =~ ^[0-9]+$ ]] || { echo "Not a number: $v"; exit 1; }
+            done
+            cases="[{\"kind\":\"$KIND\",\"mcs\":\"$MCS\",\"bw\":\"$BW\",\"scs\":\"$SCS\",\"mb\":\"$MB\"}]"
+          else
+            # The heaviest of each family: the widest channel at 8 MB, and
+            # for WiFi 7 the MCS with the widest PAPR spread at 320 MHz
+            # (std 0.57 dB, so the most attempts to land within 0.05 dB).
+            cases='[
+              {"kind":"wifi-eht","mcs":"0","bw":"320","scs":"0","mb":"8"},
+              {"kind":"wifi-vht","mcs":"9","bw":"160","scs":"0","mb":"8"},
+              {"kind":"nr-dl","mcs":"20","bw":"100","scs":"30","mb":"8"}
+            ]'
+          fi
+          echo "cases=$(echo "$cases" | tr -d '\n ')" >> "$GITHUB_OUTPUT"
+
   probe:
-    runs-on: ubuntu-latest
+    needs: plan
+    runs-on: ubuntu-24.04   # MathWorks lists 24.04; ubuntu-latest is newer and unsupported
     timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.plan.outputs.cases) }}
+    name: ${{ matrix.case.kind }} MCS ${{ matrix.case.mcs }} ${{ matrix.case.bw }} MHz ${{ matrix.case.mb }} MB
     env:
-      # inputs are empty on a push run, so the defaults are repeated here.
-      STD: ${{ inputs.std || 'he' }}
-      MCS: ${{ inputs.mcs || '7' }}
-      BW: ${{ inputs.bw || '80' }}
-      MB: ${{ inputs.mb || '4' }}
+      KIND: ${{ matrix.case.kind }}
+      MCS: ${{ matrix.case.mcs }}
+      BW: ${{ matrix.case.bw }}
+      SCS: ${{ matrix.case.scs }}
+      MB: ${{ matrix.case.mb }}
       REL: ${{ inputs.release || 'R2026a' }}
     steps:
       - name: Check Out Code Only
         uses: actions/checkout@v4
         with:
-          # Code/WiFi plus the files directly in Code/ (plot_generic.m);
-          # the published signal is fetched by itself below.
+          # Code/WiFi and Code/5G plus the files directly in Code/
+          # (plot_generic.m); the published signal is fetched by itself.
           sparse-checkout: |
             Code/WiFi
+            Code/5G
           filter: blob:none
 
       - name: Resolve Configuration
         id: cfg
         run: |
-          case "$STD" in
-            ht)  gen=4; dir='802.11N (WiFi4)' ;;
-            vht) gen=5; dir='802.11AC (WiFi5)' ;;
-            he)  gen=6; dir='802.11AX (WiFi6)' ;;
-            eht) gen=7; dir='802.11BE (WiFi7)' ;;
-            *) echo "Unknown standard $STD"; exit 1 ;;
+          case "$KIND" in
+            wifi-ht)  gen=4; dir='WiFi/802.11N (WiFi4)' ;;
+            wifi-vht) gen=5; dir='WiFi/802.11AC (WiFi5)' ;;
+            wifi-he)  gen=6; dir='WiFi/802.11AX (WiFi6)' ;;
+            wifi-eht) gen=7; dir='WiFi/802.11BE (WiFi7)' ;;
+            nr-dl)    dir='5G NR/Downlink' ;;
+            *) echo "Unknown kind $KIND"; exit 1 ;;
           esac
-          for v in "$MCS" "$BW" "$MB"; do
-            [[ "$v" =~ ^[0-9]+$ ]] || { echo "Not a number: $v"; exit 1; }
-          done
-          sigdir="Signals/Multi Carrier/WiFi/$dir"
-          pub=$(git ls-files "$sigdir" | grep -E "/wifi${gen}_mcs=${MCS}_bw=${BW}_osf=[0-9.]+_${MB}MB\.bin$" || true)
+          sigdir="Signals/Multi Carrier/$dir"
+          if [ "${KIND%%-*}" = wifi ]; then
+            script="Code/WiFi/pa_wifi_${KIND#wifi-}.m"
+            pattern="/wifi${gen}_mcs=${MCS}_bw=${BW}_osf=[0-9.]+_${MB}MB\.bin$"
+            validator=validate_wifi_file
+            products='WLAN_Toolbox Communications_Toolbox Signal_Processing_Toolbox'
+          else
+            script="Code/5G/pa_5G_dl.m"
+            pattern="/5g_dl_mcs=${MCS}_bw=${BW}_scs=${SCS}_osf=[0-9.]+_fs=[0-9.]+MSps_${MB}MB\.bin$"
+            validator=validate_5g_file
+            products='5G_Toolbox Communications_Toolbox Signal_Processing_Toolbox'
+          fi
+          pub=$(git ls-files "$sigdir" | grep -E "$pattern" || true)
           if [ -z "$pub" ]; then
-            echo "No published file for wifi$gen MCS $MCS ${BW} MHz ${MB} MB."; exit 1
+            echo "No published file for $KIND MCS $MCS ${BW} MHz ${MB} MB."; exit 1
           fi
           name=$(basename "$pub")
           mkdir -p published
           git show "HEAD:$pub" > "published/$name"
-          echo "script=Code/WiFi/pa_wifi_$STD.m" >> "$GITHUB_OUTPUT"
-          echo "sigdir=$sigdir" >> "$GITHUB_OUTPUT"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          # NR's validator reads the sidecar (seed, layout) beside the file.
+          if git cat-file -e "HEAD:${pub%.bin}.json" 2>/dev/null; then
+            git show "HEAD:${pub%.bin}.json" > "published/${name%.bin}.json"
+          fi
+          {
+            echo "script=$script"
+            echo "sigdir=$sigdir"
+            echo "name=$name"
+            echo "validator=$validator"
+            echo "products=$products"
+            echo "label=${KIND}-mcs${MCS}-bw${BW}-${MB}MB"
+          } >> "$GITHUB_OUTPUT"
           ls -l published
 
       - name: Set Up MATLAB
         uses: matlab-actions/setup-matlab@v2
         with:
           release: ${{ env.REL }}
-          products: >
-            WLAN_Toolbox
-            Communications_Toolbox
-            Signal_Processing_Toolbox
+          products: ${{ steps.cfg.outputs.products }}
 
       - name: Generate
         uses: matlab-actions/run-command@v2
         env:
           PAPR_RUN_GEN: '1'
+          PAPR_RUN_CDF: '0'
           PAPR_MCS: ${{ env.MCS }}
           PAPR_BW: ${{ env.BW }}
+          PAPR_SCS: ${{ env.SCS }}
           PAPR_MB: ${{ env.MB }}
           PAPR_GEN_PLOT: '0'
         with:
@@ -115,12 +174,14 @@ jobs:
         env:
           NEW_BIN: ${{ steps.cfg.outputs.sigdir }}/${{ steps.cfg.outputs.name }}
           PUB_BIN: published/${{ steps.cfg.outputs.name }}
+          VALIDATOR: ${{ steps.cfg.outputs.validator }}
         with:
           command: |
-            addpath('Code/WiFi'); addpath('Code');
+            addpath('Code/WiFi'); addpath('Code/5G'); addpath('Code');
             fprintf('MATLAB %s\n', version);
-            rNew = validate_wifi_file(getenv('NEW_BIN'));
-            rPub = validate_wifi_file(getenv('PUB_BIN'));
+            v = str2func(getenv('VALIDATOR'));
+            rNew = v(getenv('NEW_BIN'));
+            rPub = v(getenv('PUB_BIN'));
             rNew.which = 'regenerated'; rPub.which = 'published';
             f = union(fieldnames(rNew), fieldnames(rPub), 'stable');
             for k = 1:numel(f)
@@ -144,7 +205,7 @@ jobs:
           {
             echo "## MC generation probe: $NAME (MATLAB $REL)"
             echo
-            echo "Step durations are in the run's job view; validation rows below."
+            echo "Step durations are in the job view; validation rows below."
             echo
             if [ -f probe_validation.csv ]; then
               echo '```'
@@ -159,7 +220,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mc-probe-${{ env.STD }}-mcs${{ env.MCS }}-bw${{ env.BW }}-${{ env.MB }}MB
+          name: mc-probe-${{ steps.cfg.outputs.label }}
           path: |
             ${{ steps.cfg.outputs.sigdir }}/${{ steps.cfg.outputs.name }}
             probe_validation.csv
