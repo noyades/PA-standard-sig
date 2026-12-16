@@ -10,22 +10,19 @@
 # draw a fresh one. It must pass the same validation. The step durations in
 # each job are the timing result.
 #
-# A push to the probe branch runs the heaviest cases (matrix below). A
-# manual run (Actions tab, or gh workflow run mc-generate-probe.yml -f ...)
-# runs one chosen case; manual runs need the file on the default branch.
+# Run by hand (Actions tab, or gh workflow run mc-generate-probe.yml -f ...):
+# one chosen case, or kind=heavy-set for the heaviest case of each family
+# (run on 2026-12-15; results in TODO item 14, step 5).
 
 name: MC Generation Probe
 
 on:
-  push:
-    branches: [mc-actions-probe]
-    paths: ['.github/workflows/mc-generate-probe.yml']
   workflow_dispatch:
     inputs:
       kind:
         description: 'Signal family'
         type: choice
-        options: [wifi-he, wifi-eht, wifi-vht, wifi-ht, nr-dl]
+        options: [wifi-he, wifi-eht, wifi-vht, wifi-ht, nr-dl, heavy-set]
         default: wifi-he
       mcs:
         description: 'MCS'
@@ -55,20 +52,19 @@ jobs:
       - name: Choose Cases
         id: m
         env:
-          EVENT: ${{ github.event_name }}
           KIND: ${{ inputs.kind }}
           MCS: ${{ inputs.mcs }}
           BW: ${{ inputs.bw }}
           SCS: ${{ inputs.scs }}
           MB: ${{ inputs.mb }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
+          if [ "$KIND" != heavy-set ]; then
             for v in "$MCS" "$BW" "$SCS" "$MB"; do
               [[ "$v" =~ ^[0-9]+$ ]] || { echo "Not a number: $v"; exit 1; }
             done
             cases="[{\"kind\":\"$KIND\",\"mcs\":\"$MCS\",\"bw\":\"$BW\",\"scs\":\"$SCS\",\"mb\":\"$MB\"}]"
           else
-            # The heaviest of each family: the widest channel at 8 MB, and
+            # heavy-set: the heaviest of each family: the widest channel at 8 MB, and
             # for WiFi 7 the MCS with the widest PAPR spread at 320 MHz
             # (std 0.57 dB, so the most attempts to land within 0.05 dB).
             cases='[
