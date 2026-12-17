@@ -13,6 +13,15 @@
 # Run by hand (Actions tab, or gh workflow run mc-generate-probe.yml -f ...):
 # one chosen case, or kind=heavy-set for the heaviest case of each family
 # (run on 2026-12-15; results in TODO item 14, step 5).
+#
+# kind=nr-regen instead regenerates published NR files from their sidecar
+# seeds with Code/5G/check_5g_regen.m: every <stride>-th NR file in
+# git ls-files order, plus DL MCS 20 100 MHz 30 kHz 8 MB. It fails unless
+# every file is within tolerance of the committed one (each value within
+# 2^-24 of full scale, PAPR within 1e-6 dB) and reports how many are byte
+# identical. The committed files were made on Windows; on the runner none
+# are byte identical, and runner instances can disagree with each other in
+# the last float32 bit (TODO item 14, step 5).
 
 name: MC Generation Probe
 
@@ -22,7 +31,7 @@ on:
       kind:
         description: 'Signal family'
         type: choice
-        options: [wifi-he, wifi-eht, wifi-vht, wifi-ht, nr-dl, heavy-set]
+        options: [wifi-he, wifi-eht, wifi-vht, wifi-ht, nr-dl, heavy-set, nr-regen]
         default: wifi-he
       mcs:
         description: 'MCS'
@@ -39,12 +48,16 @@ on:
       release:
         description: 'MATLAB release'
         default: 'R2026a'
+      stride:
+        description: 'nr-regen: check every Nth NR file'
+        default: '97'
 
 permissions:
   contents: read
 
 jobs:
   plan:
+    if: inputs.kind != 'nr-regen'
     runs-on: ubuntu-24.04
     outputs:
       cases: ${{ steps.m.outputs.cases }}
@@ -220,5 +233,80 @@ jobs:
           path: |
             ${{ steps.cfg.outputs.sigdir }}/${{ steps.cfg.outputs.name }}
             probe_validation.csv
+          if-no-files-found: warn
+          retention-days: 7
+
+  regen:
+    if: inputs.kind == 'nr-regen'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      REL: ${{ inputs.release }}
+      STRIDE: ${{ inputs.stride }}
+    steps:
+      - name: Check Out Code Only
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            Code/WiFi
+            Code/5G
+          filter: blob:none
+
+      - name: Fetch Published NR Files
+        run: |
+          [[ "$STRIDE" =~ ^[0-9]+$ && "$STRIDE" -gt 0 ]] || { echo "Bad stride $STRIDE"; exit 1; }
+          { git ls-files 'Signals/Multi Carrier/5G NR' | grep '\.bin$' | awk -v n="$STRIDE" 'NR%n==1'
+            echo 'Signals/Multi Carrier/5G NR/Downlink/5g_dl_mcs=20_bw=100_scs=30_osf=2_fs=245.76MSps_8MB.bin'
+          } | sort -u > nr_files.txt
+          mkdir -p nr
+          while IFS= read -r p; do
+            b=$(basename "$p" .bin)
+            git show "HEAD:$p" > "nr/$b.bin"
+            git show "HEAD:${p%.bin}.json" > "nr/$b.json"
+          done < nr_files.txt
+          wc -l < nr_files.txt
+
+      - name: Set Up MATLAB
+        uses: matlab-actions/setup-matlab@v2
+        with:
+          release: ${{ env.REL }}
+          products: 5G_Toolbox Communications_Toolbox Signal_Processing_Toolbox
+
+      - name: Regenerate and Compare
+        uses: matlab-actions/run-command@v2
+        with:
+          command: |
+            addpath('Code/5G'); addpath('Code/WiFi');
+            fprintf('MATLAB %s\n', version);
+            d = dir('nr/*.bin');
+            p = fullfile({d.folder}, {d.name});
+            T = check_5g_regen(p, 'nr_regen.csv');
+            fprintf('%d of %d byte-identical, %d of %d within tolerance\n', ...
+              nnz(T.identical), height(T), nnz(T.withinTol), height(T));
+            if ~all(T.withinTol)
+              error('regen:Mismatch', '%d file(s) are outside tolerance of the published bytes.', nnz(~T.withinTol));
+            end
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## NR regeneration from sidecar seeds (MATLAB $REL)"
+            echo
+            if [ -f nr_regen.csv ]; then
+              echo '```'
+              cut -d, -f1-7,10,11 nr_regen.csv
+              echo '```'
+            else
+              echo "No table (an earlier step failed)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Table
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nr-regen
+          path: nr_regen.csv
           if-no-files-found: warn
           retention-days: 7
