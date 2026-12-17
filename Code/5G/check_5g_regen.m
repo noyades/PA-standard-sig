@@ -7,6 +7,13 @@ function T = check_5g_regen(binPaths, outCsv)
 %   full scale), the PAPR difference from the sidecar, and the time taken.
 %   Writes T to OUTCSV when given.
 %
+%   WITHINTOL is the pass criterion across machines: every value within
+%   2^-24 of full scale and the PAPR within 1e-6 dB. The same MATLAB release
+%   on another operating system or CPU can round differently in the last
+%   bit of the double-precision FFTs, which flips some float32 values by
+%   one step (2026-12-16: Windows vs Ubuntu 24.04 runners, R2026a, at most
+%   2^-28 of full scale). IDENTICAL is the criterion on one reference machine.
+%
 %   See also PAPR_5G_REGENERATE.
 
 scriptDir = fileparts(mfilename('fullpath'));
@@ -17,7 +24,7 @@ for k = 1:numel(binPaths)
     p = binPaths{k};
     [folder, base] = fileparts(p);
     r = struct('file', [base '.bin'], 'identical', false, 'nDiff', NaN, ...
-        'maxDiffUlp', NaN, 'paprDiffDb', NaN, 'configOK', false, ...
+        'maxDiffUlp', NaN, 'paprDiffDb', NaN, 'withinTol', false, 'configOK', false, ...
         'shaFile', '', 'shaRegen', '', 'seconds', NaN, 'error', '');
     fid = fopen(p, 'r', 'ieee-le');
     fileData = fread(fid, inf, 'single=>single');
@@ -35,13 +42,14 @@ for k = 1:numel(binPaths)
             d = abs(double(data) - double(fileData));
             r.nDiff = nnz(d);
             r.maxDiffUlp = max(d) * 2^24;
+            r.withinTol = r.maxDiffUlp <= 1 && abs(r.paprDiffDb) <= 1e-6;
         end
     catch err
         r.seconds = toc(t0);
         r.error = err.message;
     end
-    fprintf('%-70s identical=%d nDiff=%g maxUlp=%g dPAPR=%.2g dB %.0f s %s\n', r.file, ...
-        r.identical, r.nDiff, r.maxDiffUlp, r.paprDiffDb, r.seconds, r.error);
+    fprintf('%-70s identical=%d withinTol=%d nDiff=%g maxUlp=%g dPAPR=%.2g dB %.0f s %s\n', r.file, ...
+        r.identical, r.withinTol, r.nDiff, r.maxDiffUlp, r.paprDiffDb, r.seconds, r.error);
     rows{k} = r;
 end
 T = struct2table([rows{:}].', 'AsArray', true);

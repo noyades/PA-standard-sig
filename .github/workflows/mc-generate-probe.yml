@@ -15,9 +15,13 @@
 # (run on 2026-12-15; results in TODO item 14, step 5).
 #
 # kind=nr-regen instead regenerates published NR files from their sidecar
-# seeds with Code/5G/check_5g_regen.m and fails unless every one is byte
-# identical (SHA-256) to the committed file: every <stride>-th NR file in
-# git ls-files order, plus DL MCS 20 100 MHz 30 kHz 8 MB.
+# seeds with Code/5G/check_5g_regen.m: every <stride>-th NR file in
+# git ls-files order, plus DL MCS 20 100 MHz 30 kHz 8 MB. It fails unless
+# every file is within tolerance of the committed one (each value within
+# 2^-24 of full scale, PAPR within 1e-6 dB) and reports how many are byte
+# identical. The committed files were made on Windows; on this runner none
+# are byte identical, though two runs agreed with each other byte for byte
+# (TODO item 14, step 5).
 
 name: MC Generation Probe
 
@@ -277,9 +281,10 @@ jobs:
             d = dir('nr/*.bin');
             p = fullfile({d.folder}, {d.name});
             T = check_5g_regen(p, 'nr_regen.csv');
-            fprintf('%d of %d byte-identical\n', nnz(T.identical), height(T));
-            if ~all(T.identical)
-              error('regen:Mismatch', '%d file(s) differ from the published bytes.', nnz(~T.identical));
+            fprintf('%d of %d byte-identical, %d of %d within tolerance\n', ...
+              nnz(T.identical), height(T), nnz(T.withinTol), height(T));
+            if ~all(T.withinTol)
+              error('regen:Mismatch', '%d file(s) are outside tolerance of the published bytes.', nnz(~T.withinTol));
             end
 
       - name: Summary
@@ -290,7 +295,7 @@ jobs:
             echo
             if [ -f nr_regen.csv ]; then
               echo '```'
-              cut -d, -f1-6,9,10 nr_regen.csv
+              cut -d, -f1-7,10,11 nr_regen.csv
               echo '```'
             else
               echo "No table (an earlier step failed)."
