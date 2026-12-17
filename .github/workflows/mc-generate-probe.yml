@@ -19,9 +19,9 @@
 # git ls-files order, plus DL MCS 20 100 MHz 30 kHz 8 MB. It fails unless
 # every file is within tolerance of the committed one (each value within
 # 2^-24 of full scale, PAPR within 1e-6 dB) and reports how many are byte
-# identical. The committed files were made on Windows; on this runner none
-# are byte identical, though two runs agreed with each other byte for byte
-# (TODO item 14, step 5).
+# identical. The committed files were made on Windows; on the runner none
+# are byte identical, and runner instances can disagree with each other in
+# the last float32 bit (TODO item 14, step 5).
 
 name: MC Generation Probe
 
