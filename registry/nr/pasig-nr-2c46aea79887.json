@@ -1,0 +1,51 @@
+{
+  "id": "pasig-nr-2c46aea79887",
+  "identity": {
+    "schema": 1,
+    "family": "nr",
+    "format": "f32le-iq-peak1",
+    "params": {
+      "direction": "dl",
+      "waveform": "cp-ofdm",
+      "bandwidthMHz": 20,
+      "scsKHz": 30,
+      "mcs": 2,
+      "mcsTable": "64QAM",
+      "sizeMB": 4
+    },
+    "rng": {
+      "algorithm": "mt19937ar",
+      "seed": 952499
+    },
+    "code": {
+      "commit": "81a7fa16fa04f7cb1f08b0e5064e365c9df940bc",
+      "matlab": "R2026a"
+    }
+  },
+  "target": {
+    "kind": "mean",
+    "value": 11.214633,
+    "tolDb": 0.05
+  },
+  "measured": {
+    "paprDb": 11.237822,
+    "samples": 524288,
+    "sampleRateHz": 61440000,
+    "numRB": 51,
+    "sha256": "c0c02d4728230787a9cbb8e17c9ffd99a49d2ade616d11eb4b42df1a53b3a0d6",
+    "evmDb": -96.6,
+    "oobDb": -153.7
+  },
+  "generator": {
+    "module": "Code/5G/papr_5g_request.m",
+    "regenerate": "Code/5G/papr_5g_regenerate.m",
+    "tolerance": "every value within 2^-24 of full scale, PAPR within 1e-6 dB"
+  },
+  "verified": {
+    "date": "2026-12-18",
+    "run": "https://github.com/noyades/PA-standard-sig/actions/runs/50295337260",
+    "issue": 31,
+    "searchSeed": 31,
+    "attempts": 7
+  }
+}
