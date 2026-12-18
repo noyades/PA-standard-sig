@@ -49,3 +49,40 @@ node scripts/pasig_recipe.js make --order 64 --alpha 0.25 --nsym 1000 --osf 4 \
 ```
 
 `verify` regenerates the file and checks it against the record; `make --bin` writes it. The generator is built so that any JavaScript engine writes the same bytes: it uses only exactly rounded arithmetic on the signal path (see the header of [docs/sc-gen.js](../docs/sc-gen.js)). So far this is tested only in V8 (Node.js and Microsoft Edge), not in Firefox (SpiderMonkey) or Safari (JavaScriptCore); until it is, use a Chromium-based browser for signals you intend to register. A mismatch cannot pass unnoticed: regeneration checks the recorded SHA-256, and registration regenerates the file in Node.js. The JavaScript generator is the reference for a recipe's hash; MATLAB's `pa_sc_loop.m` agrees to within one float32 step at full scale (byte-identical for 212 of the 250 published SC files; [Validation/sc_js_port.csv](../Validation/sc_js_port.csv)).
+
+## 5G NR recipes (`registry/nr/`)
+
+NR signals are made by MATLAB's 5G Toolbox, which cannot run in a browser. They are requested instead: open a [Request a 5G NR signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-nr.yml) issue with a configuration the library has measured ([Code/5G/papr_5g_targets.csv](../Code/5G/papr_5g_targets.csv)) and a PAPR target: the library's mean for that configuration, or a value within 2.5 standard deviations of it. The [request-nr workflow](../.github/workflows/request-nr.yml) then does the following:
+
+- runs [Code/5G/papr_5g_request.m](../Code/5G/papr_5g_request.m) on an Ubuntu 24.04 runner with a pinned MATLAB release;
+- searches seeds, from a stream seeded by the issue number, with the same steps as the library's generators;
+- validates the file with [validate_5g_file](../Code/5G/validate_5g_file.m) and regenerates it from its seed in the same run;
+- replies on the issue with the ID, attaches the file, its sidecar and the record as the run's artifact (kept for 90 days), and opens a pull request adding the record here.
+
+Requests from people outside the project run once a maintainer adds the `approved` label. One request runs at a time.
+
+An NR record differs from an SC record in one way. NR files are not byte-identical across machines: the last bits of MATLAB's double-precision FFTs differ between operating systems and CPUs, even between two GitHub runners, by at most 2⁻²⁸ of full scale (TODO item 14, step 5). The identity therefore contains no file hash. It pins what determines the signal instead:
+
+```json
+"identity": {
+  "schema": 1, "family": "nr", "format": "f32le-iq-peak1",
+  "params": { "direction": "dl", "waveform": "cp-ofdm", "bandwidthMHz": 20, "scsKHz": 30,
+              "mcs": 2, "mcsTable": "64QAM", "sizeMB": 4 },
+  "rng": { "algorithm": "mt19937ar", "seed": 192853 },
+  "code": { "commit": "<git commit>", "matlab": "R2026a" }
+}
+```
+
+The ID is `pasig-nr-` followed by 12 hex digits, computed as for SC. Other fields of the record:
+
+- **`measured.sha256`** is the checksum of the file that run made, not part of the identity.
+- **`target`** has kind `mean`, which records the library mean it resolved to, or `db`.
+- **`verified`** records the search seed and how many attempts the search took.
+
+To regenerate from the record, check out its `code.commit` and run, in the same MATLAB release:
+
+```matlab
+addpath('Code/5G'); [data, info] = papr_5g_regenerate('registry/nr/<id>.json');
+```
+
+`data` is the file's float32 column. On another machine it agrees with the original to within the tolerance that [check_5g_regen.m](../Code/5G/check_5g_regen.m) applies: every value within 2⁻²⁴ of full scale, and PAPR within 10⁻⁶ dB. The SHA-256 may differ.
