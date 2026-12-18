@@ -1,0 +1,78 @@
+name: Request a 5G NR signal
+description: Have a 5G NR file made at a PAPR you choose, with a permanent ID for its recipe.
+title: "[nr-request] "
+labels: ["nr-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A workflow runs the library's MATLAB NR generator for this configuration, searches seeds for a loop at the
+        PAPR you ask for, validates the file as the library's own files are validated, and replies here with its ID and
+        a download. The configuration must be one the library has measured
+        ([Code/5G/papr_5g_targets.csv](https://github.com/noyades/PA-standard-sig/blob/main/Code/5G/papr_5g_targets.csv)):
+        bandwidth and spacing pairs 5/15, 10/15, 20/15, 20/30, 50/30, 100/30, 100/120, 200/120 and 400/120 MHz/kHz,
+        MCS 0 to 28 of the 64QAM table. SSB and PDCCH are on in the downlink and every slot is allocated, as in the library.
+        Requests from people outside the project run once a maintainer adds the `approved` label.
+        See [registry/README.md](https://github.com/noyades/PA-standard-sig/blob/main/registry/README.md).
+  - type: dropdown
+    id: link
+    attributes:
+      label: Link and waveform
+      options:
+        - Downlink, CP-OFDM
+        - Uplink, CP-OFDM
+        - Uplink, DFT-s-OFDM
+    validations:
+      required: true
+  - type: dropdown
+    id: bw
+    attributes:
+      label: Bandwidth (MHz)
+      options: ['5', '10', '20', '50', '100', '200', '400']
+    validations:
+      required: true
+  - type: dropdown
+    id: scs
+    attributes:
+      label: Subcarrier spacing (kHz)
+      options: ['15', '30', '120']
+    validations:
+      required: true
+  - type: input
+    id: mcs
+    attributes:
+      label: MCS (64QAM table)
+      description: 0 to 28.
+      placeholder: '20'
+    validations:
+      required: true
+  - type: dropdown
+    id: mb
+    attributes:
+      label: File size (MB)
+      options: ['4', '8']
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: PAPR target
+      description: >
+        "mean" for the library's measured mean PAPR of this configuration (data field, 4x oversampled, as the
+        library's files), or a value in dB within 2.5 standard deviations of that mean.
+      placeholder: mean
+    validations:
+      required: true
+  - type: input
+    id: tol
+    attributes:
+      label: Tolerance (dB)
+      description: 0.02 to 0.2. Default 0.05, as the library's files.
+      placeholder: '0.05'
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public record
+      options:
+        - label: I understand the request, its recipe, its ID and this issue are public and permanent.
+          required: true

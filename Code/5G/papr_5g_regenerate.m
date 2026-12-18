@@ -16,70 +16,77 @@ function [data, info] = papr_5g_regenerate(jsonPath)
 %   [DATA, INFO] = ... also returns the measured PAPR and the configuration
 %   check, so a mismatch can be told apart from a different configuration.
 %
-%   See also PA_5G_DL, PA_5G_UL, VALIDATE_5G_FILE.
+%   JSONPATH may instead be a registry record (registry/nr/<id>.json, from
+%   the request-nr workflow): the configuration and seed then come from
+%   its identity, with the library's fixed choices (SSB and PDCCH on in
+%   the downlink; pi/2-BPSK off and every slot allocated in the uplink), as
+%   PAPR_5G_REQUEST made it. Run it at the record's code.commit and
+%   code.matlab release; INFO.paprDiffDb is then against measured.paprDb.
+%
+%   See also PAPR_5G_SETUP, PAPR_5G_CANDIDATE, PAPR_5G_EXPORT, VALIDATE_5G_FILE.
 
 scriptDir = fileparts(mfilename('fullpath'));
 addpath(scriptDir, fullfile(fileparts(scriptDir), 'WiFi'));
 
 side = jsondecode(fileread(jsonPath));
+if isfield(side, 'identity')
+    [data, info] = from_record(side);
+    return
+end
 if ~isfield(side, 'txShaping') || ~strcmp(side.txShaping, 'papr_cp_shape+crossfade')
     error('papr_5g_regenerate:Pipeline', ...
         '%s predates papr_cp_shape+crossfade; this regenerates only the current pipeline.', jsonPath);
 end
 
-o = struct('FrequencyRange', side.frequencyRange, 'MCSTable', side.mcsTable);
-if strcmp(side.direction, 'ul')
-    o.TransformPrecoding = side.transformPrecoding;
-    o.Pi2BPSK = side.pi2bpsk;
-    o.SlotAllocation = side.slotAllocation(:).';
-    o.Period = side.period;
-else
-    o.SSB = side.ssb;
-    o.PDCCH = side.pdcch;
-end
-osf = side.generationOversampling;
-[cfgNR, cinfo] = papr_5g_config(side.direction, side.bandwidthMHz, side.scsKHz, side.mcs, osf, o);
-info = struct('configOK', cinfo.nrb == side.numRB && strcmp(cinfo.modulation, side.modulation) && ...
-    abs(cinfo.codeRate - side.codeRate) < 1e-9);
-
-genMeta = papr_5g_meta(cfgNR, cinfo);
-% The burst layout as the script fitted it to the file's memory label, so
-% the unit count passed to papr_5g_generate and papr_burst_db is the one
-% the search used. The sidecar's sample counts must agree.
+% The memory label is in the file name, not the sidecar.
 [~, base] = fileparts(jsonPath);
-mb = str2double(regexp(base, '_([\d.]+)MB$', 'tokens', 'once'));
-ex = papr_export_rate(cinfo.fs/osf, cinfo.fs, mb * 2^20 / 8);
-fit = papr_5g_fit_airtime(genMeta, ex.genSamples, Inf);
-if fit.burstSamples ~= side.burstSamples || fit.padSamples ~= side.padSamples || ...
-        ex.samples ~= side.exportSamples
+spec = side;
+spec.mb = str2double(regexp(base, '_([\d.]+)MB$', 'tokens', 'once'));
+if strcmp(side.direction, 'ul')
+    spec.slotAllocation = side.slotAllocation(:).';
+end
+prep = papr_5g_setup(spec);
+info = struct('configOK', prep.info.nrb == side.numRB && strcmp(prep.info.modulation, side.modulation) && ...
+    abs(prep.info.codeRate - side.codeRate) < 1e-9);
+
+% The sidecar's layout and filter must be the ones fitted to the label: a
+% file made with PAPR_GEN_SUBFRAMES or another budget cannot be rebuilt.
+if prep.nBurst ~= side.burstSamples || prep.nPad ~= side.padSamples || ...
+        prep.ex.samples ~= side.exportSamples || side.generationOversampling ~= prep.osf || ...
+        prep.passHz ~= side.txFilterPassHz || prep.stopHz ~= side.txFilterStopHz
     error('papr_5g_regenerate:Layout', ...
         ['%s: the sidecar layout (burst %d, pad %d, export %d) is not the one fitted to %g MB ' ...
-         '(%d, %d, %d); it was made with PAPR_GEN_SUBFRAMES or another budget.'], ...
-        base, side.burstSamples, side.padSamples, side.exportSamples, mb, ...
-        fit.burstSamples, fit.padSamples, ex.samples);
+         '(%d, %d, %d), or its filter or generation rate differs.'], ...
+        base, side.burstSamples, side.padSamples, side.exportSamples, spec.mb, ...
+        prep.nBurst, prep.nPad, prep.ex.samples);
 end
-nUnits = fit.unitsToGen;
-nBurst = fit.burstSamples;
-nPad = fit.padSamples;
 
-tx = papr_5g_generate(cfgNR, genMeta, nUnits, 0, side.seed);
-tx = tx(1:nBurst, :);
-
-[measureDataFieldOnly, ~] = papr_measure_mode(true);
-passHz = side.txFilterPassHz;
-stopHz = side.txFilterStopHz;
-freeMask = papr_5g_free_mask(cinfo, cfgNR, nBurst, nBurst + nPad);
-[loop, paprDb] = papr_shape_loop( ...
-    papr_5g_crossfade([tx; zeros(nPad, size(tx, 2))], cinfo, cfgNR, nBurst), ...
-    cinfo.fs, passHz, stopHz, freeMask, nBurst, ...
-    @(b) papr_burst_db(b, genMeta, nUnits, measureDataFieldOnly), ...
-    side.paprDb, Inf, [], 0.01);
+[loop, paprDb] = papr_5g_candidate(prep, side.seed, side.paprDb, Inf, []);
 info.paprDb = paprDb;
 info.paprDiffDb = paprDb - side.paprDb;
+data = papr_5g_export(prep, loop);
+end
 
-loop = papr_loop_resample(loop, side.exportSamples);
-loop = loop / max(abs(loop(:)));
-data = zeros(2*size(loop, 1), 1, 'single');
-data(1:2:end) = real(loop(:, 1));
-data(2:2:end) = imag(loop(:, 1));
+function [data, info] = from_record(rec)
+id = rec.identity;
+if ~strcmp(id.family, 'nr') || ~strcmp(id.format, 'f32le-iq-peak1')
+    error('papr_5g_regenerate:Record', 'Not an NR recipe record (family %s, format %s).', id.family, id.format);
+end
+p = id.params;
+spec = struct('direction', p.direction, 'bandwidthMHz', p.bandwidthMHz, 'scsKHz', p.scsKHz, ...
+    'mcs', p.mcs, 'mcsTable', p.mcsTable, 'frequencyRange', '', 'mb', p.sizeMB);
+if strcmp(p.direction, 'ul')
+    spec.transformPrecoding = strcmp(p.waveform, 'dft-s-ofdm');
+    spec.pi2bpsk = false;
+    spec.slotAllocation = [];
+    spec.period = [];
+else
+    spec.ssb = true;
+    spec.pdcch = true;
+end
+prep = papr_5g_setup(spec);
+[loop, paprDb] = papr_5g_candidate(prep, id.rng.seed, rec.measured.paprDb, Inf, []);
+info = struct('configOK', prep.info.nrb == rec.measured.numRB && prep.ex.samples == rec.measured.samples, ...
+    'paprDb', paprDb, 'paprDiffDb', paprDb - rec.measured.paprDb);
+data = papr_5g_export(prep, loop);
 end
