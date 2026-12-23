@@ -1,6 +1,7 @@
 function T = check_5g_regen(binPaths, outCsv)
-%CHECK_5G_REGEN Regenerate published 5G NR files from their sidecar seeds.
-%   T = CHECK_5G_REGEN(BINPATHS, OUTCSV) runs PAPR_5G_REGENERATE on the
+%CHECK_5G_REGEN Regenerate published 5G NR and WiFi files from their sidecar seeds.
+%   T = CHECK_5G_REGEN(BINPATHS, OUTCSV) runs PAPR_5G_REGENERATE (or
+%   PAPR_WIFI_REGENERATE, for a WiFi sidecar: one with a "phy" field) on the
 %   sidecar beside each .bin in the cell array BINPATHS and compares the
 %   result with the file: byte-identical or not, SHA-256 of both, how many
 %   float32 values differ and by how much (in units of 2^-24, one ulp at
@@ -14,7 +15,7 @@ function T = check_5g_regen(binPaths, outCsv)
 %   one step (2026-12-16: Windows vs Ubuntu 24.04 runners, R2026a, at most
 %   2^-28 of full scale). IDENTICAL is the criterion on one reference machine.
 %
-%   See also PAPR_5G_REGENERATE.
+%   See also PAPR_5G_REGENERATE, PAPR_WIFI_REGENERATE.
 
 scriptDir = fileparts(mfilename('fullpath'));
 addpath(scriptDir, fullfile(fileparts(scriptDir), 'WiFi'));
@@ -32,7 +33,12 @@ for k = 1:numel(binPaths)
     r.shaFile = sha256(typecast(fileData, 'uint8'));
     t0 = tic;
     try
-        [data, info] = papr_5g_regenerate(fullfile(folder, [base '.json']));
+        sidePath = fullfile(folder, [base '.json']);
+        if isfield(jsondecode(fileread(sidePath)), 'phy')
+            [data, info] = papr_wifi_regenerate(sidePath);
+        else
+            [data, info] = papr_5g_regenerate(sidePath);
+        end
         r.seconds = toc(t0);
         r.shaRegen = sha256(typecast(data, 'uint8'));
         r.identical = strcmp(r.shaFile, r.shaRegen);

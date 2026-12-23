@@ -10,6 +10,11 @@ addpath(fileparts(scriptDir));
 % run from anywhere (relative paths made fopen fail otherwise).
 repoRoot = fileparts(fileparts(scriptDir));
 sigPath = fullfile(repoRoot, 'Signals', 'Multi Carrier', 'WiFi', '802.11N (WiFi4)');
+% PAPR_SIG_DIR writes the generated file and sidecar elsewhere, e.g. for a
+% test that must not overwrite the published files.
+if ~isempty(getenv('PAPR_SIG_DIR'))
+    sigPath = getenv('PAPR_SIG_DIR');
+end
 figPath = fullfile(repoRoot, 'Figures', 'WiFi', '802.11N (WiFi4)');
 
 % Control which elements of the code run. Each is overridable from the shell
@@ -456,142 +461,70 @@ if runGen == 1
     fprintf('Target for HT MCS %d @ %d MHz (%s): mean=%.3f dB, std=%.3f dB\n', ...
         mcs_value, BW, modeTag, target_mean_papr_db, target_std_papr_db);
 
-    % --- Step 1: Calculate Strict Sample Allocation ---
-    total_target_bytes = target_mbytes * 1024 * 1024;
-    % Generate and match PAPR at osf (the rate the targets were measured
-    % at), export at 2x or the ARB clock cap; see papr_export_rate.
-    ex = papr_export_rate(BW*1e6, BW*1e6*osf, total_target_bytes / bytes_per_sample);
-    total_target_samples = ex.genSamples;
+    % --- Steps 1 and 2: configuration and sample allocation ---
+    % Shared with papr_wifi_regenerate (see papr_wifi_setup): the payload
+    % asks for 1.5 ms of airtime at an approximate data rate, which keeps the
+    % MCS sweep comparable, and papr_fit_airtime shortens the packet only if
+    % it does not fit the requested memory: the budget is the hard limit and
+    % the airtime is the negotiable one. Files are generated and
+    % PAPR-matched at osf (the rate the targets were measured at) and
+    % exported at 2x or the ARB clock cap (papr_export_rate).
+    prep = papr_wifi_setup(struct('standard', 'ht', 'bandwidthMHz', BW, 'mcs', mcs_value, ...
+        'mb', target_mbytes));
+    cfgHT = prep.cfg;
+    ex = prep.ex;
+    fit = prep.fit;
+    numPackets = prep.numPackets;
     fprintf('Export: %.2f MS/s (%gx), %d samples; generating at %gx.\n', ...
         ex.fs/1e6, ex.osf, ex.samples, osf);
-    
-    % --- Step 2: Initialize Wi-Fi 4 Config ---
-    cfgHT = wlanHTConfig('ChannelBandwidth', chanBW);
-    cfgHT.GuardInterval = 'Long'; % Use long GI for simplicity
-    cfgHT.MCS = mcs_value;
-    cfgHT.NumSpaceTimeStreams = numTX;
-    cfgHT.NumTransmitAntennas = numTX;
-    
-    % Define a target airtime duration per packet (e.g., 1.5 milliseconds)
-    target_packet_duration_sec = 1.5e-3;
-
-    % Wi-Fi 4 approximate data rates in Mbps for 20MHz (approximate mapping)
-    % This maps roughly how many bytes fit into your target airtime window
-    if BW == 20
-        mcs_rates_bps = [6.5, 13, 19.5, 26, 39, 52, 58.5, 65] * 1e6;
-    else % BW == 40
-        mcs_rates_bps = [13.5, 27, 40.5, 54, 81, 108, 121.5, 135] * 1e6;
-    end 
-    approx_rate = mcs_rates_bps(mcs_value + 1);
-
-    % Calculate the ideal byte length to hit that airtime target
-    calculated_bytes = floor((target_packet_duration_sec * approx_rate) / 8);
-
-    % Clip the bytes to strict Wi-Fi 4 limits (Max PSDU is 65535 bytes)
-    cfgHT.PSDULength = min(max(calculated_bytes, 500), 65535);
-    fprintf('For MCS %d, dynamically set PSDULength to %d bytes to maintain uniform airtime.\n', ...
-    mcs_value, cfgHT.PSDULength);
-
-    % The airtime above is what keeps the MCS sweep comparable, but the
-    % waveform still has to load onto the signal generator. Rather than
-    % refuse the job when a packet is larger than the requested memory,
-    % shorten the packet: the budget is the hard limit and the airtime is
-    % the negotiable one.
-    [cfgHT, fit] = papr_fit_airtime(cfgHT, osf, idleTime*1e6, total_target_samples);
     if fit.reduced
         fprintf(['A %.3f ms packet does not fit %d MB at %d MHz; airtime ' ...
             'reduced to %.3f ms (PSDULength now %d bytes).\n'], ...
             fit.requestedUs/1000, target_mbytes, BW, fit.airtimeUs/1000, fit.octets);
     end
-    samples_per_packet = fit.samplesPerPacket;
-    numPackets = fit.numPackets;
-    
-    remaining_samples = total_target_samples - (numPackets * samples_per_packet);
-    
+    fprintf('For MCS %d, PSDULength is %d bytes.\n', mcs_value, fit.octets);
     fprintf('Targeting %d packets with %d padding samples to reach exactly %d MB.\n', ...
-        numPackets, remaining_samples, target_mbytes);
-    
-    genPaprMeta = papr_field_meta(cfgHT, osf, idleTime*1e6);
-
-    % Transmit filter: flat across the occupied band, zero from the channel
-    % edge on, so the file's own sidelobes do not mask the PA's regrowth.
-    fsGen = wlanSampleRate(cfgHT) * osf;
-    passHz = papr_wlan_edge_hz(cfgHT);
-    stopHz = BW * 1e6 / 2;
-
-    % Samples the shaping may change: the first half of every cyclic prefix
-    % and a little silence around each packet (see papr_cp_shape). The
-    % packet structure is the same for every candidate, so find it once.
-    loopLen = numPackets * samples_per_packet + remaining_samples;
-    [freeMask, ~, freeLayout] = papr_wlan_free_mask(cfgHT, osf, numPackets, idleTime*1e6, loopLen);
+        numPackets, prep.nPad, target_mbytes);
     shapeStats = [];
 
     % --- Step 3: Search Loop for Mean PAPR Matching ---
     matched = false;
     max_attempts = 2000;
     attempt = 0;
-    
+
     while ~matched && attempt < max_attempts
         attempt = attempt + 1;
-        
-        % Generate a totally fresh random bitstream for the full packet burst
-        psduBits = randi([0 1], 8 * cfgHT.PSDULength * numPackets, 1);
-        randomSeed = randi([1 127]);
-        
-        % Generate the full burst
-        tx_burst = wlanWaveformGenerator(psduBits, cfgHT, ...
-            'NumPackets', numPackets, ...
-            'OversamplingFactor', osf, ...
-            'IdleTime',idleTime,...
-            'WindowTransitionTime', 0, ...
-            'ScramblerInitialization', randomSeed);
-        
 
-        % Measured with the same definition as the targets. The previous
-        % inline max/mean averaged over every active sample including the
-        % inter-packet idle gaps, so it was comparing a different quantity
-        % against the table and could never converge at a 0.05 dB tolerance.
-        % Pad to the memory budget and band-limit the whole loop as one
-        % period, so it stays band-limited across the wrap when the
-        % generator plays it end to end. The burst is generated without
-        % symbol windowing and band-limited by papr_cp_shape, which keeps
-        % the spectrum of papr_loop_filter but moves the filter's ringing
-        % out of the FFT windows into the start of each cyclic prefix:
-        % filtering alone left a -46 dB EVM floor at 20 MHz. PAPR is
-        % measured on the shaped burst, i.e. on what is exported.
+        % One seed fixes the candidate: papr_wifi_candidate draws the payload
+        % and the scrambler initialisation from it. It goes in the sidecar,
+        % so the file can be rebuilt (papr_wifi_regenerate).
+        %
+        % PAPR is measured with the same definition as the targets
+        % (papr_burst_db), on the shaped loop, i.e. on what is exported. The
+        % burst is generated without symbol windowing, padded to the memory
+        % budget and band-limited as one period, so it stays band-limited
+        % across the wrap when the generator plays it end to end.
+        % papr_cp_shape keeps the spectrum of papr_loop_filter but moves the
+        % filter's ringing out of the FFT windows into the start of each
+        % cyclic prefix: filtering alone left a -46 dB EVM floor at 20 MHz.
         % The fit is to the ideal crossfaded inside the free half-CPs
         % (papr_wlan_crossfade): with hard symbol edges to cancel, the free
         % samples of some loops grew 20 dB above the waveform's peak.
-        nBurst = size(tx_burst, 1);
-        [final_waveform, current_papr_db, shapeStats] = papr_shape_loop( ...
-            papr_wlan_crossfade([tx_burst; zeros(remaining_samples, size(tx_burst, 2))], freeLayout), ...
-            fsGen, passHz, stopHz, ...
-            freeMask, nBurst, @(b) papr_burst_db(b, genPaprMeta, numPackets, measureDataFieldOnly), ...
-            target_mean_papr_db, tolerance_db, shapeStats, 0.01);
-        tx_burst = final_waveform(1:nBurst, :);
-        
+        seed = randi([1 2^20]);
+        [final_waveform, current_papr_db, shapeStats, tx_burst, scramblerInit] = ...
+            papr_wifi_candidate(prep, seed, target_mean_papr_db, tolerance_db, shapeStats);
+
         % Check if it hits your target mean PAPR window
         if abs(current_papr_db - target_mean_papr_db) <= tolerance_db
             matched = true;
-            fprintf('Success on attempt %d! Matched PAPR: %2.2f dB\n', attempt, current_papr_db);
-            
+            fprintf('Success on attempt %d (seed %d)! Matched PAPR: %2.2f dB\n', attempt, seed, current_papr_db);
+
             % --- Step 4: Export to Signal Generator Compatible File ---
-            % Down to the export rate. The loop is band-limited and periodic,
-            % so this is exact and adds nothing at the wrap.
-            final_waveform = papr_loop_resample(final_waveform, ex.samples);
+            % Export rate, peak 1.0, interleaved float32 I,Q.
+            interleaved_data = papr_wifi_export(prep, final_waveform);
 
-            % Peak at 1.0, so an import that takes +/-1 as full scale
-            % cannot clip it (the raw burst peaks around 3.5).
-            final_waveform = final_waveform / max(abs(final_waveform(:)));
-
-            % Convert to interleaved complex float32 values (I1, Q1, I2, Q2...)
-            interleaved_data = zeros(2 * length(final_waveform), 1, 'single');
-            interleaved_data(1:2:end) = real(final_waveform(:,1));
-            interleaved_data(2:2:end) = imag(final_waveform(:,1));
-            
-            filename = sprintf('wifi4_mcs=%d_bw=%d_osf=%g_%dMB.bin', mcs_value, BW, ex.osf, target_mbytes);
-            full_dest_path = fullfile(sigPath, filename);
-            
+            baseName = sprintf('wifi4_mcs=%d_bw=%d_osf=%g_%dMB', mcs_value, BW, ex.osf, target_mbytes);
+            full_dest_path = fullfile(sigPath, [baseName '.bin']);
             if ~exist(sigPath, 'dir')
                 mkdir(sigPath);
             end
@@ -601,10 +534,13 @@ if runGen == 1
             end
             fwrite(fileID, interleaved_data, 'single');
             fclose(fileID);
-            fprintf('Conforming waveform written to %s (%d samples)\n', filename, length(final_waveform));
+            papr_wifi_sidecar(prep, fullfile(sigPath, [baseName '.json']), seed, scramblerInit, ...
+                current_papr_db, target_mean_papr_db, target_std_papr_db);
+            fprintf('Conforming waveform written to %s, with its .json sidecar (%d samples)\n', ...
+                [baseName '.bin'], ex.samples);
         end
     end
-    
+
     if ~matched
         % An error, not a warning: nothing was written, so a file already on
         % disk would otherwise survive a forced batch looking regenerated.
