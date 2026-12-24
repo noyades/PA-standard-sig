@@ -1,0 +1,51 @@
+{
+  "id": "pasig-wifi-f2004ee365d8",
+  "identity": {
+    "schema": 1,
+    "family": "wifi",
+    "format": "f32le-iq-peak1",
+    "params": {
+      "phy": "he",
+      "bandwidthMHz": 20,
+      "mcs": 5,
+      "sizeMB": 4
+    },
+    "rng": {
+      "algorithm": "mt19937ar",
+      "seed": 736966
+    },
+    "code": {
+      "commit": "aa4cd53470c15d159a3fb6ee559e21d86e136b03",
+      "matlab": "R2026a"
+    }
+  },
+  "target": {
+    "kind": "mean",
+    "value": 11.414189,
+    "tolDb": 0.05
+  },
+  "measured": {
+    "paprDb": 11.434195,
+    "samples": 524288,
+    "sampleRateHz": 40000000,
+    "numPackets": 2,
+    "dataSymbols": 300,
+    "payloadOctets": 35098,
+    "scramblerInit": 12,
+    "sha256": "79b6160255bd884d44951483d77c03bd6f9d179d7eb53a02767cf2f1e2dc0abf",
+    "evmDb": -84.3,
+    "oobDb": -155
+  },
+  "generator": {
+    "module": "Code/WiFi/papr_wifi_request.m",
+    "regenerate": "Code/WiFi/papr_wifi_regenerate.m",
+    "tolerance": "every value within 2^-24 of full scale, PAPR within 1e-6 dB"
+  },
+  "verified": {
+    "date": "2026-12-24",
+    "run": "https://github.com/noyades/PA-standard-sig/actions/runs/51687815486",
+    "issue": 38,
+    "searchSeed": 38,
+    "attempts": 4
+  }
+}
