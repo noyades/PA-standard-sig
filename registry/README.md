@@ -86,3 +86,31 @@ addpath('Code/5G'); [data, info] = papr_5g_regenerate('registry/nr/<id>.json');
 ```
 
 `data` is the file's float32 column. On another machine it agrees with the original to within the tolerance that [check_5g_regen.m](../Code/5G/check_5g_regen.m) applies: every value within 2⁻²⁴ of full scale, and PAPR within 10⁻⁶ dB. The SHA-256 may differ.
+
+## WiFi recipes (`registry/wifi/`)
+
+WiFi signals are requested the same way as NR. Open a [Request a WiFi signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-wifi.yml) issue with a standard (WiFi 4 to 7), bandwidth, MCS and size the library has measured ([Code/WiFi/papr_targets.csv](../Code/WiFi/papr_targets.csv)) and a PAPR target. The [request-wifi workflow](../.github/workflows/request-wifi.yml) runs [Code/WiFi/papr_wifi_request.m](../Code/WiFi/papr_wifi_request.m) with MATLAB's WLAN Toolbox, validates the file with [validate_wifi_file](../Code/WiFi/validate_wifi_file.m), regenerates it from its seed in the same run, and replies as the NR workflow does. The file is made as the library's are: one spatial stream, single user, 16 µs between packets, and each standard's payload rule.
+
+The identity follows the NR one:
+
+```json
+"identity": {
+  "schema": 1, "family": "wifi", "format": "f32le-iq-peak1",
+  "params": { "phy": "he", "bandwidthMHz": 20, "mcs": 5, "sizeMB": 4 },
+  "rng": { "algorithm": "mt19937ar", "seed": 897770 },
+  "code": { "commit": "<git commit>", "matlab": "R2026a" }
+}
+```
+
+`phy` is `ht`, `vht`, `he` or `eht`. The seed fixes the payload bits and then the scrambler initialisation, both drawn from one Mersenne Twister stream ([papr_wifi_candidate.m](../Code/WiFi/papr_wifi_candidate.m)). The ID is `pasig-wifi-` followed by 12 hex digits. `measured` also records the packet layout (packets, data symbols, payload octets) and the scrambler initialisation, as checks.
+
+`validate_wifi_file` checks a file's PAPR against the library mean. For a request with a dB target, the workflow sets that one check aside and checks the PAPR against the requested target instead.
+
+To regenerate from the record, check out its `code.commit` and run, in the same MATLAB release:
+
+```matlab
+addpath('Code/WiFi'); [data, info] = papr_wifi_regenerate('registry/wifi/<id>.json');
+```
+
+The tolerance on another machine is the same as for NR.
+

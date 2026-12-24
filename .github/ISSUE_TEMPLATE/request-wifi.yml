@@ -1,0 +1,73 @@
+name: Request a WiFi signal
+description: Have a WiFi 4/5/6/7 file made at a PAPR you choose, with a permanent ID for its recipe.
+title: "[wifi-request] "
+labels: ["wifi-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A workflow runs the library's MATLAB WiFi generator for this configuration, searches seeds for a loop at the
+        PAPR you ask for, validates the file as the library's own files are validated, and replies here with its ID and
+        a download. The configuration must be one the library has measured
+        ([Code/WiFi/papr_targets.csv](https://github.com/noyades/PA-standard-sig/blob/main/Code/WiFi/papr_targets.csv)):
+        WiFi 4 at 20 and 40 MHz, MCS 0 to 7; WiFi 5 at 20 to 160 MHz, MCS 0 to 9 (not MCS 9 at 20 MHz);
+        WiFi 6 at 20 to 160 MHz, MCS 0 to 11; WiFi 7 at 20 to 320 MHz, MCS 0 to 13.
+        One spatial stream, single user, 16 us between packets, as in the library.
+        Requests from people outside the project run once a maintainer adds the `approved` label.
+        See [registry/README.md](https://github.com/noyades/PA-standard-sig/blob/main/registry/README.md).
+  - type: dropdown
+    id: std
+    attributes:
+      label: Standard
+      options:
+        - WiFi 4 (802.11n, HT)
+        - WiFi 5 (802.11ac, VHT)
+        - WiFi 6 (802.11ax, HE)
+        - WiFi 7 (802.11be, EHT)
+    validations:
+      required: true
+  - type: dropdown
+    id: bw
+    attributes:
+      label: Bandwidth (MHz)
+      options: ['20', '40', '80', '160', '320']
+    validations:
+      required: true
+  - type: input
+    id: mcs
+    attributes:
+      label: MCS
+      description: 0 to 7 (WiFi 4), 9 (WiFi 5), 11 (WiFi 6) or 13 (WiFi 7).
+      placeholder: '7'
+    validations:
+      required: true
+  - type: dropdown
+    id: mb
+    attributes:
+      label: File size (MB)
+      options: ['4', '8']
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: PAPR target
+      description: >
+        "mean" for the library's measured mean PAPR of this configuration (data field, 4x oversampled, as the
+        library's files), or a value in dB within 2.5 standard deviations of that mean.
+      placeholder: mean
+    validations:
+      required: true
+  - type: input
+    id: tol
+    attributes:
+      label: Tolerance (dB)
+      description: 0.02 to 0.2. Default 0.05, as the library's files.
+      placeholder: '0.05'
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public record
+      options:
+        - label: I understand the request, its recipe, its ID and this issue are public and permanent.
+          required: true
