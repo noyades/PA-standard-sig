@@ -1,0 +1,188 @@
+name: Request WiFi signal
+
+# Serves a "Request a WiFi signal" issue (TODO item 14, WiFi request path).
+# The issue form is parsed and checked by scripts/wifi_request.js; MATLAB
+# (WLAN Toolbox) searches seeds with Code/WiFi/papr_wifi_request.m for the
+# requested PAPR, validates the file with validate_wifi_file and
+# regenerates it from its seed in the same run; the file, its sidecar and
+# the recipe record are uploaded as the run's artifact (90 days), the
+# record is proposed for registry/wifi/ in a pull request, and the result
+# is posted on the issue. As for NR, the ID hashes the recipe
+# (configuration, seed, commit, MATLAB release), not the file.
+#
+# A run costs up to a few hours of runner time (WiFi 7 at 320 MHz took
+# 8 minutes for the library mean in the probe, TODO item 14), so it starts
+# only for issues opened by the owner, members or collaborators, or once a
+# maintainer adds the `approved` label. One request runs at a time.
+#
+# The issue body is untrusted: it reaches the parser only through an
+# environment variable and only numbers and fixed strings leave it.
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: request-wifi
+  cancel-in-progress: false
+
+env:
+  MATLAB_RELEASE: R2026a
+
+jobs:
+  gate:
+    if: contains(github.event.issue.labels.*.name, 'wifi-request')
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - name: Check Who May Start a Run
+        id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSOC: ${{ github.event.issue.author_association }}
+          APPROVED: ${{ contains(github.event.issue.labels.*.name, 'approved') }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The form applies wifi-request when the issue is opened, which
+          # sends both opened and labeled; runs queue rather than cancel, so
+          # only opened, edited and the `approved` label start one.
+          if [ "$ACTION" = labeled ] && [ "$LABEL" != approved ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$ASSOC" in
+            OWNER|MEMBER|COLLABORATOR) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              if [ "$APPROVED" = true ]; then
+                echo "run=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "run=false" >> "$GITHUB_OUTPUT"
+                if [ "$ACTION" = opened ]; then
+                  gh issue comment "$ISSUE" --repo "$REPO" --body \
+                    "Thanks. A request runs MATLAB for up to a few hours, so it starts once a maintainer adds the \`approved\` label."
+                fi
+              fi ;;
+          esac
+
+  generate:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-24.04   # MathWorks lists 24.04 for R2026a
+    timeout-minutes: 300
+    steps:
+      - name: Check Out Code Only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            docs
+            scripts
+            registry
+            Code/WiFi
+            Code/5G
+          filter: blob:none
+
+      - name: Set Up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Parse Request
+        id: parse
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          # The search seed is the issue number, so a request's search can
+          # be repeated; editing the issue repeats it.
+          node scripts/wifi_request.js parse --issue-body-env ISSUE_BODY \
+            --search-seed "$ISSUE_NUMBER" --out request.json \
+            --comment "$RUNNER_TEMP/comment.md" || true
+
+      - name: Set Up MATLAB
+        if: steps.parse.outputs.ok == 'true'
+        uses: matlab-actions/setup-matlab@v2
+        with:
+          release: ${{ env.MATLAB_RELEASE }}
+          products: WLAN_Toolbox Communications_Toolbox Signal_Processing_Toolbox
+
+      - name: Generate, Validate and Regenerate
+        if: steps.parse.outputs.ok == 'true'
+        uses: matlab-actions/run-command@v2
+        with:
+          command: |
+            addpath('Code/WiFi'); addpath('Code/5G');
+            r = papr_wifi_request('request.json', 'out');
+            if r.ok
+              f = fullfile('out', r.file);
+              v = validate_wifi_file(f);
+              writetable(struct2table(v, 'AsArray', true), 'validation.csv');
+              check_5g_regen({f}, 'regen.csv');
+            end
+
+      - name: Build Record
+        id: record
+        if: steps.parse.outputs.ok == 'true'
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node scripts/wifi_request.js record --request request.json --out-dir out \
+            --validation validation.csv --regen regen.csv \
+            --commit "$GITHUB_SHA" --matlab "$MATLAB_RELEASE" \
+            --run-url "$RUN_URL" --issue "$ISSUE_NUMBER" \
+            --registry registry --write --comment "$RUNNER_TEMP/comment.md" || true
+
+      - name: Upload Signal
+        if: steps.record.outputs.status == 'new' || steps.record.outputs.status == 'exists'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.record.outputs.id }}
+          path: |
+            out/*.bin
+            out/*.json
+          retention-days: 90
+
+      - name: Open Registry Pull Request
+        if: steps.record.outputs.status == 'new'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECIPE_ID: ${{ steps.record.outputs.id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          [[ "$RECIPE_ID" =~ ^pasig-wifi-[0-9a-f]{12}$ ]] || { echo "bad id"; exit 1; }
+          branch="registry/$RECIPE_ID"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "A pull request branch for $RECIPE_ID already exists." >> "$RUNNER_TEMP/comment.md"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "registry/wifi/$RECIPE_ID.json"
+          git commit -m "Register WiFi signal recipe $RECIPE_ID" -m "Generated by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID for #$ISSUE_NUMBER."
+          git push origin "$branch"
+          url=$(gh pr create --head "$branch" --base "${{ github.event.repository.default_branch }}" \
+            --title "Register WiFi signal recipe $RECIPE_ID" \
+            --body "Adds \`registry/wifi/$RECIPE_ID.json\`, generated and validated by the request-wifi workflow. Closes #$ISSUE_NUMBER.")
+          printf '\nRegistry pull request: %s\n' "$url" >> "$RUNNER_TEMP/comment.md"
+
+      - name: Comment on the Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -f "$RUNNER_TEMP/comment.md" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "The request did not run to completion; see the workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi

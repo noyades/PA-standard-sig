@@ -18,6 +18,12 @@ function [data, info] = papr_wifi_regenerate(jsonPath)
 %   packet count and symbol count as recorded), so a mismatch can be told
 %   apart from a different configuration.
 %
+%   JSONPATH may instead be a registry record (registry/wifi/<id>.json,
+%   from the request-wifi workflow): the configuration and seed then come
+%   from its identity, as PAPR_WIFI_REQUEST made it. Run it at the record's
+%   code.commit and code.matlab release; INFO.paprDiffDb is then against
+%   measured.paprDb, and INFO.configOK checks the export length.
+%
 %   Files made before sidecars carry no seed and cannot be rebuilt.
 %
 %   See also PAPR_WIFI_SETUP, PAPR_WIFI_CANDIDATE, PAPR_WIFI_EXPORT, CHECK_5G_REGEN.
@@ -25,6 +31,10 @@ function [data, info] = papr_wifi_regenerate(jsonPath)
 addpath(fileparts(mfilename('fullpath')));
 
 side = jsondecode(fileread(jsonPath));
+if isfield(side, 'identity')
+    [data, info] = from_record(side);
+    return
+end
 if ~isfield(side, 'seed') || ~isfield(side, 'phy')
     error('papr_wifi_regenerate:NoSeed', '%s is not a WiFi sidecar with a seed.', jsonPath);
 end
@@ -59,5 +69,18 @@ if scramblerInit ~= side.scramblerInit
 end
 info.paprDb = paprDb;
 info.paprDiffDb = paprDb - side.paprDb;
+data = papr_wifi_export(prep, loop);
+end
+
+function [data, info] = from_record(rec)
+id = rec.identity;
+if ~strcmp(id.family, 'wifi') || ~strcmp(id.format, 'f32le-iq-peak1')
+    error('papr_wifi_regenerate:Record', 'Not a WiFi recipe record (family %s, format %s).', id.family, id.format);
+end
+p = id.params;
+prep = papr_wifi_setup(struct('standard', p.phy, 'bandwidthMHz', p.bandwidthMHz, 'mcs', p.mcs, 'mb', p.sizeMB));
+[loop, paprDb] = papr_wifi_candidate(prep, id.rng.seed, rec.measured.paprDb, Inf, []);
+info = struct('configOK', prep.ex.samples == rec.measured.samples && prep.numPackets == rec.measured.numPackets, ...
+    'paprDb', paprDb, 'paprDiffDb', paprDb - rec.measured.paprDb);
 data = papr_wifi_export(prep, loop);
 end

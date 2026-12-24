@@ -41,10 +41,10 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const R = require(path.join(__dirname, '..', 'docs', 'recipe.js'));
+const C = require('./request_common.js');
 
 const ROOT = path.join(__dirname, '..');
 const TARGETS = path.join(ROOT, 'Code', '5G', 'papr_5g_targets.csv');
-const MAX_BODY = 20000;
 const NR_ID_RE = /^pasig-nr-[0-9a-f]{12}$/;
 const FORMAT = 'f32le-iq-peak1';
 const MAX_ATTEMPTS = 3000;
@@ -62,40 +62,6 @@ const LABELS = {
   'MCS (64QAM table)': 'mcs', 'File size (MB)': 'mb', 'PAPR target': 'target', 'Tolerance (dB)': 'tol',
 };
 
-function parseArgs(argv) {
-  const o = { _: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith('--')) {
-      const k = a.slice(2), nxt = argv[i + 1];
-      if (nxt === undefined || nxt.startsWith('--')) o[k] = true;
-      else { o[k] = nxt; i++; }
-    } else o._.push(a);
-  }
-  return o;
-}
-function setOutput(kv) {
-  const f = process.env.GITHUB_OUTPUT;
-  if (f) fs.appendFileSync(f, Object.entries(kv).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
-}
-const csvRows = text => {
-  const lines = String(text).trim().split(/\r?\n/), h = lines[0].split(',');
-  return lines.slice(1).map(l => { const v = l.split(','), o = {}; h.forEach((k, i) => { o[k] = v[i]; }); return o; });
-};
-
-/* Issue forms render each field as "### <label>\n\n<value>". */
-function formFields(body) {
-  if (typeof body !== 'string' || !body.trim()) throw new Error('the issue body is empty');
-  if (body.length > MAX_BODY) throw new Error(`the issue body is over ${MAX_BODY} characters`);
-  const f = {}, parts = body.split(/^###\s+/m).slice(1);
-  for (const p of parts) {
-    const nl = p.indexOf('\n'), label = (nl < 0 ? p : p.slice(0, nl)).trim();
-    const value = (nl < 0 ? '' : p.slice(nl + 1)).trim();
-    if (LABELS[label]) f[LABELS[label]] = value === '_No response_' ? '' : value;
-  }
-  return f;
-}
-
 /* The library's measured target for a configuration (data-field PAPR,
  * as papr_5g_target reads it), or null. */
 function libraryTarget(rows, c) {
@@ -104,24 +70,15 @@ function libraryTarget(rows, c) {
   return r ? { mean: Number(r.mean_db), std: Number(r.std_db), n: Number(r.trials) } : null;
 }
 
-const intField = (s, name, e) => {
-  if (!/^\d{1,4}$/.test(s || '')) { e.push(`${name} must be a whole number, got "${String(s || '').slice(0, 20)}"`); return NaN; }
-  return Number(s);
-};
-
 /* Returns { request, errors, target } from the form fields. */
 function buildRequest(f, searchSeed, rows) {
   const e = [];
   const link = LINKS[f.link];
   if (!link) e.push(`Link and waveform must be one of: ${Object.keys(LINKS).join('; ')}`);
-  const bw = intField(f.bw, 'Bandwidth', e), scs = intField(f.scs, 'Subcarrier spacing', e);
-  const mcs = intField(f.mcs, 'MCS', e), mb = intField(f.mb, 'File size', e);
+  const bw = C.intField(f.bw, 'Bandwidth', e), scs = C.intField(f.scs, 'Subcarrier spacing', e);
+  const mcs = C.intField(f.mcs, 'MCS', e), mb = C.intField(f.mb, 'File size', e);
   if (isFinite(mb) && !SIZES.includes(mb)) e.push(`File size must be ${SIZES.join(' or ')} MB`);
-  let tol = TOL.def;
-  if (f.tol) {
-    tol = Number(f.tol);
-    if (!/^\d*\.?\d+$/.test(f.tol) || !(tol >= TOL.min && tol <= TOL.max)) e.push(`Tolerance must be between ${TOL.min} and ${TOL.max} dB`);
-  }
+  const tol = C.tolField(f.tol, TOL, e);
   if (e.length) return { errors: e };
 
   const c = { direction: link.direction, waveform: link.waveform, bandwidthMHz: bw, scsKHz: scs, mcs: mcs };
@@ -129,17 +86,7 @@ function buildRequest(f, searchSeed, rows) {
   if (!lib) return { errors: [`The library has no measured target for ${f.link}, MCS ${mcs}, ${bw} MHz, ${scs} kHz ` +
     '(Code/5G/papr_5g_targets.csv), so this configuration cannot be requested.'] };
 
-  const t = (f.target || 'mean').trim().toLowerCase().replace(/\s*db$/, '');
-  let target;
-  if (t === 'mean' || t === 'avg' || t === '') target = { kind: 'mean', tolDb: tol };
-  else if (/^\d{1,2}(\.\d{1,4})?$/.test(t)) {
-    const v = Number(t);
-    if (Math.abs(v - lib.mean) > MAX_SIGMA * lib.std)
-      e.push(`PAPR target ${v} dB is more than ${MAX_SIGMA} standard deviations from this configuration's mean ` +
-        `(${lib.mean.toFixed(3)} ± ${lib.std.toFixed(3)} dB); request ${(lib.mean - MAX_SIGMA * lib.std).toFixed(2)} to ` +
-        `${(lib.mean + MAX_SIGMA * lib.std).toFixed(2)} dB. Rarer levels need a measured pool (TODO item 12).`);
-    target = { kind: 'db', value: v, tolDb: tol };
-  } else e.push('PAPR target must be "mean" or a number in dB, such as 11.9');
+  const target = C.targetField(f.target, lib, tol, MAX_SIGMA, e);
   if (e.length) return { errors: e };
 
   return {
@@ -150,28 +97,11 @@ function buildRequest(f, searchSeed, rows) {
 }
 
 function parse(o) {
-  const write = text => { if (o.comment) fs.writeFileSync(o.comment, text); console.log(text); };
-  const seed = Number(o['search-seed']);
-  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error('--search-seed must be an integer in [0, 2^32 - 1]');
-  let res;
-  try {
-    const body = o['issue-body-env'] ? process.env[o['issue-body-env']] : fs.readFileSync(o._[1], 'utf8');
-    res = buildRequest(formFields(body), seed, csvRows(fs.readFileSync(TARGETS, 'utf8')));
-  } catch (err) { res = { errors: [err.message] }; }
-  if (res.errors.length) {
-    setOutput({ ok: 'false' });
-    write(['**Request not run.** The request did not pass its checks:', '']
-      .concat(res.errors.map(x => '- ' + x), ['', 'Edit this issue to correct it; the check runs again.']).join('\n') + '\n');
-    process.exit(1);
-  }
-  fs.writeFileSync(o.out, JSON.stringify(res.request, null, 2) + '\n');
-  setOutput({ ok: 'true' });
-  console.log(JSON.stringify(res.request));
+  C.parseCommand(o, (body, seed) =>
+    buildRequest(formFields(body), seed, C.csvRows(fs.readFileSync(TARGETS, 'utf8'))));
 }
 
-/* One-row CSV from writetable. */
-const oneRow = p => csvRows(fs.readFileSync(p, 'utf8'))[0];
-const truthy = v => v === '1' || v === 'true' || v === 'True';
+const formFields = body => C.formFields(body, LABELS);
 
 async function record(o) {
   const errors = [];
@@ -185,9 +115,9 @@ async function record(o) {
   const bin = path.join(o['out-dir'], result.file);
   const side = JSON.parse(fs.readFileSync(bin.replace(/\.bin$/, '.json'), 'utf8'));
   const bytes = fs.readFileSync(bin);
-  const v = oneRow(o.validation), g = oneRow(o.regen);
-  if (!truthy(v.pass)) errors.push(`validate_5g_file failed: ${v.failures}`);
-  if (!truthy(g.identical)) errors.push('regenerating the file from its seed in the same run did not give the same bytes');
+  const v = C.oneRow(o.validation), g = C.oneRow(o.regen);
+  if (!C.truthy(v.pass)) errors.push(`validate_5g_file failed: ${v.failures}`);
+  if (!C.truthy(g.identical)) errors.push('regenerating the file from its seed in the same run did not give the same bytes');
   if (Math.abs(result.paprDb - result.target.value) > result.target.tolDb + 1e-9)
     errors.push(`PAPR ${result.paprDb} dB is not within ${result.target.tolDb} dB of ${result.target.value} dB`);
 
@@ -237,7 +167,7 @@ async function record(o) {
 function finish(o, res) {
   const status = res.ok ? res.status : 'failed';
   const id = res.record && NR_ID_RE.test(res.record.id) ? res.record.id : '';
-  setOutput({ id: id, status: status });
+  C.setOutput({ id: id, status: status });
   const lines = [];
   if (status === 'failed') {
     lines.push('**No signal registered.** The run did not produce a file that passes:', '');
@@ -268,7 +198,7 @@ function finish(o, res) {
 }
 
 if (require.main === module) {
-  const o = parseArgs(process.argv.slice(2));
+  const o = C.parseArgs(process.argv.slice(2));
   const cmd = o._[0];
   Promise.resolve(cmd === 'parse' ? parse(o) : cmd === 'record' ? record(o)
     : (console.error('usage: nr_request.js parse|record ...'), process.exit(2)))
