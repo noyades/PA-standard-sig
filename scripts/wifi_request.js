@@ -42,34 +42,18 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const R = require(path.join(__dirname, '..', 'docs', 'recipe.js'));
 const C = require('./request_common.js');
+const Q = require(path.join(__dirname, '..', 'docs', 'request-rules.js'));
 
 const ROOT = path.join(__dirname, '..');
-const TARGETS = path.join(ROOT, 'Code', 'WiFi', 'papr_targets.csv');
+const TARGETS = path.join(ROOT, ...Q.WIFI.targets.split('/'));
 const WIFI_ID_RE = /^pasig-wifi-[0-9a-f]{12}$/;
 const FORMAT = 'f32le-iq-peak1';
-const MAX_ATTEMPTS = 3000;
-const MAX_SIGMA = 2.5;                 // a dB target within this many std of the mean
-const TOL = { def: 0.05, min: 0.02, max: 0.2 };
-const SIZES = [4, 8];
-const PHYS = {
-  'WiFi 4 (802.11n, HT)': { phy: 'ht', gen: 4 },
-  'WiFi 5 (802.11ac, VHT)': { phy: 'vht', gen: 5 },
-  'WiFi 6 (802.11ax, HE)': { phy: 'he', gen: 6 },
-  'WiFi 7 (802.11be, EHT)': { phy: 'eht', gen: 7 },
-};
-/* Issue form labels (.github/ISSUE_TEMPLATE/request-wifi.yml) -> fields. */
-const LABELS = {
-  'Standard': 'std', 'Bandwidth (MHz)': 'bw', 'MCS': 'mcs', 'File size (MB)': 'mb',
-  'PAPR target': 'target', 'Tolerance (dB)': 'tol',
-};
-
-/* The library's measured target for a configuration (data-field PAPR, as
- * papr_target reads it), or null. */
-function libraryTarget(rows, c) {
-  const r = rows.find(x => x.standard === c.phy && Number(x.mcs) === c.mcs && Number(x.bw) === c.bandwidthMHz &&
-    x.mode === 'data');
-  return r ? { mean: Number(r.mean_db), std: Number(r.std_db), n: Number(r.trials) } : null;
-}
+/* What may be requested: the form's choices and labels, the limits and
+ * the library's targets (docs/request-rules.js, shared with the Generate
+ * page). */
+const { MAX_ATTEMPTS, MAX_SIGMA, TOL, SIZES } = Q;
+const { PHYS, LABELS } = Q.WIFI;
+const libraryTarget = Q.WIFI.libraryTarget;
 
 /* Returns { request, errors, library } from the form fields. */
 function buildRequest(f, searchSeed, rows) {

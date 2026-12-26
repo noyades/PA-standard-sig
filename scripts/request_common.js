@@ -3,7 +3,8 @@
  * (nr_request.js, wifi_request.js; TODO item 14).
  */
 'use strict';
-const fs = require('fs');
+const fs = require('fs'), path = require('path');
+const Q = require(path.join(__dirname, '..', 'docs', 'request-rules.js'));
 
 const MAX_BODY = 20000;
 
@@ -25,10 +26,7 @@ function setOutput(kv) {
   if (f) fs.appendFileSync(f, Object.entries(kv).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
 }
 
-const csvRows = text => {
-  const lines = String(text).trim().split(/\r?\n/), h = lines[0].split(',');
-  return lines.slice(1).map(l => { const v = l.split(','), o = {}; h.forEach((k, i) => { o[k] = v[i]; }); return o; });
-};
+const csvRows = Q.csvRows;
 
 /* Issue forms render each field as "### <label>\n\n<value>"; LABELS maps
  * the labels to field names, and a field left empty reads "_No response_". */
@@ -57,21 +55,12 @@ function tolField(s, TOL, e) {
   return tol;
 }
 
-/* The PAPR target field against the library's measured mean and spread:
- * "mean" (or empty), or a dB value within maxSigma standard deviations. */
+/* The PAPR target field (docs/request-rules.js targetCheck); a bad field
+ * adds its reason to e. */
 function targetField(s, lib, tol, maxSigma, e) {
-  const t = (s || 'mean').trim().toLowerCase().replace(/\s*db$/, '');
-  if (t === 'mean' || t === 'avg' || t === '') return { kind: 'mean', tolDb: tol };
-  if (/^\d{1,2}(\.\d{1,4})?$/.test(t)) {
-    const v = Number(t);
-    if (Math.abs(v - lib.mean) > maxSigma * lib.std)
-      e.push(`PAPR target ${v} dB is more than ${maxSigma} standard deviations from this configuration's mean ` +
-        `(${lib.mean.toFixed(3)} ± ${lib.std.toFixed(3)} dB); request ${(lib.mean - maxSigma * lib.std).toFixed(2)} to ` +
-        `${(lib.mean + maxSigma * lib.std).toFixed(2)} dB. Rarer levels need a measured pool (TODO item 12).`);
-    return { kind: 'db', value: v, tolDb: tol };
-  }
-  e.push('PAPR target must be "mean" or a number in dB, such as 11.9');
-  return null;
+  const r = Q.targetCheck(s, lib, tol, maxSigma);
+  if (r.error) e.push(r.error);
+  return r.target;
 }
 
 /* The parse command's tail: on errors, ok=false and a comment; otherwise
