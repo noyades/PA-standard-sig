@@ -58,7 +58,7 @@ const libraryTarget = Q.WIFI.libraryTarget;
 /* Returns { request, errors, library } from the form fields. */
 function buildRequest(f, searchSeed, rows) {
   const e = [];
-  const std = PHYS[f.std];
+  const stdName = Q.choice(PHYS, f.std), std = stdName && PHYS[stdName];
   if (!std) e.push(`Standard must be one of: ${Object.keys(PHYS).join('; ')}`);
   const bw = C.intField(f.bw, 'Bandwidth', e), mcs = C.intField(f.mcs, 'MCS', e), mb = C.intField(f.mb, 'File size', e);
   if (isFinite(mb) && !SIZES.includes(mb)) e.push(`File size must be ${SIZES.join(' or ')} MB`);
@@ -67,7 +67,7 @@ function buildRequest(f, searchSeed, rows) {
 
   const c = { phy: std.phy, bandwidthMHz: bw, mcs: mcs };
   const lib = libraryTarget(rows, c);
-  if (!lib) return { errors: [`The library has no measured target for ${f.std}, MCS ${mcs}, ${bw} MHz ` +
+  if (!lib) return { errors: [`The library has no measured target for ${stdName}, MCS ${mcs}, ${bw} MHz ` +
     '(Code/WiFi/papr_targets.csv), so this configuration cannot be requested.'] };
 
   const target = C.targetField(f.target, lib, tol, MAX_SIGMA, e);

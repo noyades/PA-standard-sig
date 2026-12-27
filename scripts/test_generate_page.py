@@ -261,6 +261,15 @@ try:
         rows_n = len(re.findall(r"^\w+,[\w-]+,64QAM,\d+,[^,]*,[^,]*,\d+,\d+,data,", (REPO / "Code/5G/papr_5g_targets.csv").read_text(), re.M))
         check("request: every measured configuration offered", len(allreq) == rows_w + rows_n and not any(r["disabled"] for r in allreq),
               f"{len(allreq)} offered, {rows_w} + {rows_n} measured")
+        # GitHub fills an issue form's text fields from the link, not its dropdowns
+        from urllib.parse import urlsplit, parse_qsl
+        notinput = set()
+        for r in allreq:
+            q = dict(parse_qsl(urlsplit(r["url"]).query))
+            yml = (REPO / ".github/ISSUE_TEMPLATE" / q["template"]).read_text(encoding="utf-8").replace("\r", "")
+            types = dict((i, t) for t, i in re.findall(r"- type: (\w+)\n\s+id: (\w+)", yml))
+            notinput |= {f"{q['template']}:{k}={types.get(k)}" for k in q if k not in ("template", "title") and types.get(k) != "input"}
+        check("request: every field a link fills is a text input", not notinput, ", ".join(sorted(notinput))[:200])
         (TMP / "req_urls.json").write_text(json.dumps([r["url"] for r in allreq]))
         (TMP / "req_parse.js").write_text(r"""
 const path = require('path'), fs = require('fs'), repo = process.argv[2];

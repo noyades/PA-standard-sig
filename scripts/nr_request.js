@@ -58,7 +58,7 @@ const libraryTarget = Q.NR.libraryTarget;
 /* Returns { request, errors, target } from the form fields. */
 function buildRequest(f, searchSeed, rows) {
   const e = [];
-  const link = LINKS[f.link];
+  const linkName = Q.choice(LINKS, f.link), link = linkName && LINKS[linkName];
   if (!link) e.push(`Link and waveform must be one of: ${Object.keys(LINKS).join('; ')}`);
   const bw = C.intField(f.bw, 'Bandwidth', e), scs = C.intField(f.scs, 'Subcarrier spacing', e);
   const mcs = C.intField(f.mcs, 'MCS', e), mb = C.intField(f.mb, 'File size', e);
@@ -68,7 +68,7 @@ function buildRequest(f, searchSeed, rows) {
 
   const c = { direction: link.direction, waveform: link.waveform, bandwidthMHz: bw, scsKHz: scs, mcs: mcs };
   const lib = libraryTarget(rows, c);
-  if (!lib) return { errors: [`The library has no measured target for ${f.link}, MCS ${mcs}, ${bw} MHz, ${scs} kHz ` +
+  if (!lib) return { errors: [`The library has no measured target for ${linkName}, MCS ${mcs}, ${bw} MHz, ${scs} kHz ` +
     '(Code/5G/papr_5g_targets.csv), so this configuration cannot be requested.'] };
 
   const target = C.targetField(f.target, lib, tol, MAX_SIGMA, e);
