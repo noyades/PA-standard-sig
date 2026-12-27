@@ -18,7 +18,9 @@ note shown for a rare-peak loop and not for a typical one; unknown IDs and tampe
 rejected; measured tail levels offered as rarity targets, a 1-in-1,000
 search and its record and link, the rarity following the configuration
 (100 / 10k / 100k / 1M symbols, and an unmeasured roll-off); a dB target placed among the levels;
-an unsupported length; Stop; no page errors. Takes about a minute.
+an unsupported length; Stop; the WiFi and 5G NR request links (every measured
+configuration, checked by the request workflows' parsers; limits; a WiFi
+ID in the Regenerate box); no page errors. Takes about a minute.
 Exit status 0 when every check passes.
 """
 import argparse, array, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, socket
@@ -236,6 +238,56 @@ try:
         pg.click("#goBtn"); pg.wait_for_selector("#stopBtn:not([hidden])"); time.sleep(1.0)
         pg.click("#stopBtn")
         check("Stop ends the search", pg.is_hidden("#stopBtn") and "Stopped" in pg.inner_text("#progress"))
+
+        # WiFi and 5G NR requests: every measured configuration gives an
+        # issue link that the request workflows' own parsers accept
+        pg.wait_for_function("document.getElementById('reqMcs').options.length > 0 && !document.getElementById('reqOpen').disabled")
+        url0 = pg.get_attribute("#reqOpen", "data-url") or ""
+        check("request: WiFi 6 default links the WiFi form", "template=request-wifi.yml" in url0 and "std=WiFi+6" in url0, url0[:160])
+        allreq = pg.evaluate("""() => {
+          const out = [], fire = (el, t) => el.dispatchEvent(new Event(t));
+          for (const k of [...reqKind.options]) {
+            reqKind.value = k.value; fire(reqKind, 'change');
+            for (const bw of [...reqBw.options].map(o => o.value)) {
+              reqBw.value = bw; fire(reqBw, 'change');
+              for (const m of [...reqMcs.options].map(o => o.value)) {
+                reqMcs.value = m; fire(reqMcs, 'change');
+                out.push({ disabled: reqOpen.disabled, url: reqOpen.dataset.url });
+              }
+            }
+          }
+          return out; }""")
+        rows_w = len(re.findall(r"^\w+,\d+,\d+,data,", (REPO / "Code/WiFi/papr_targets.csv").read_text(), re.M))
+        rows_n = len(re.findall(r"^\w+,[\w-]+,64QAM,\d+,[^,]*,[^,]*,\d+,\d+,data,", (REPO / "Code/5G/papr_5g_targets.csv").read_text(), re.M))
+        check("request: every measured configuration offered", len(allreq) == rows_w + rows_n and not any(r["disabled"] for r in allreq),
+              f"{len(allreq)} offered, {rows_w} + {rows_n} measured")
+        (TMP / "req_urls.json").write_text(json.dumps([r["url"] for r in allreq]))
+        (TMP / "req_parse.js").write_text(r"""
+const path = require('path'), fs = require('fs'), repo = process.argv[2];
+const P = { 'request-wifi.yml': require(path.join(repo, 'scripts/wifi_request.js')), 'request-nr.yml': require(path.join(repo, 'scripts/nr_request.js')) };
+const Q = require(path.join(repo, 'docs/request-rules.js'));
+const rows = { 'request-wifi.yml': Q.csvRows(fs.readFileSync(path.join(repo, Q.WIFI.targets), 'utf8')),
+  'request-nr.yml': Q.csvRows(fs.readFileSync(path.join(repo, Q.NR.targets), 'utf8')) };
+let bad = [];
+for (const u of JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))) {
+  const q = new URL(u).searchParams, t = q.get('template'), form = t === 'request-nr.yml' ? Q.NR : Q.WIFI;
+  const body = Object.entries(form.LABELS).map(([l, id]) => `### ${l}\n\n${q.get(id) || '_No response_'}`).join('\n\n');
+  const r = P[t].buildRequest(P[t].formFields(body), 1, rows[t]);
+  if (r.errors.length) bad.push(u + ': ' + r.errors.join('; '));
+}
+console.log(bad.length ? bad.slice(0, 3).join('\n') : 'ok');
+""")
+        r = subprocess.run([args.node, str(TMP / "req_parse.js"), str(REPO), str(TMP / "req_urls.json")], capture_output=True, text=True)
+        check("request: the workflows' parsers accept every link", r.stdout.strip() == "ok", (r.stdout + r.stderr)[:300])
+        pg.select_option("#reqKind", "wifi-ht"); pg.select_option("#reqBw", "20"); pg.select_option("#reqMcs", "4")
+        pg.fill("#reqTarget", "20")
+        check("request: a target beyond 2.5 sigma blocks the link", pg.is_disabled("#reqOpen") and "standard deviations" in pg.inner_text("#reqNote"))
+        pg.fill("#reqTarget", "mean"); pg.fill("#reqTol", "0.5")
+        check("request: a tolerance out of range blocks the link", pg.is_disabled("#reqOpen") and "Tolerance" in pg.inner_text("#reqNote"))
+        pg.fill("#reqTol", "0.05")
+        check("request: a good request is enabled again", pg.is_enabled("#reqOpen"))
+        pg.fill("#regenInput", "pasig-wifi-f2004ee365d8"); pg.click("#regenBtn")
+        check("request: a WiFi ID points to MATLAB regeneration", "papr_wifi_regenerate.m" in pg.inner_text("#progress"), pg.inner_text("#progress")[:120])
 
         check("no page errors", not errors, "; ".join(errors)[:300])
         b.close()

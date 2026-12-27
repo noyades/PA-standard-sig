@@ -52,7 +52,7 @@ node scripts/pasig_recipe.js make --order 64 --alpha 0.25 --nsym 1000 --osf 4 \
 
 ## 5G NR recipes (`registry/nr/`)
 
-NR signals are made by MATLAB's 5G Toolbox, which cannot run in a browser. They are requested instead: open a [Request a 5G NR signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-nr.yml) issue with a configuration the library has measured ([Code/5G/papr_5g_targets.csv](../Code/5G/papr_5g_targets.csv)) and a PAPR target: the library's mean for that configuration, or a value within 2.5 standard deviations of it. The [request-nr workflow](../.github/workflows/request-nr.yml) then does the following:
+NR signals are made by MATLAB's 5G Toolbox, which cannot run in a browser. They are requested instead, from the [Generate a Signal](https://noyades.github.io/PA-standard-sig/generate.html#request) page (which lists the measured configurations and fills in the form) or directly: open a [Request a 5G NR signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-nr.yml) issue with a configuration the library has measured ([Code/5G/papr_5g_targets.csv](../Code/5G/papr_5g_targets.csv)) and a PAPR target: the library's mean for that configuration, or a value within 2.5 standard deviations of it. The [request-nr workflow](../.github/workflows/request-nr.yml) then does the following:
 
 - runs [Code/5G/papr_5g_request.m](../Code/5G/papr_5g_request.m) on an Ubuntu 24.04 runner with a pinned MATLAB release;
 - searches seeds, from a stream seeded by the issue number, with the same steps as the library's generators;
@@ -89,7 +89,7 @@ addpath('Code/5G'); [data, info] = papr_5g_regenerate('registry/nr/<id>.json');
 
 ## WiFi recipes (`registry/wifi/`)
 
-WiFi signals are requested the same way as NR. Open a [Request a WiFi signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-wifi.yml) issue with a standard (WiFi 4 to 7), bandwidth, MCS and size the library has measured ([Code/WiFi/papr_targets.csv](../Code/WiFi/papr_targets.csv)) and a PAPR target. The [request-wifi workflow](../.github/workflows/request-wifi.yml) runs [Code/WiFi/papr_wifi_request.m](../Code/WiFi/papr_wifi_request.m) with MATLAB's WLAN Toolbox, validates the file with [validate_wifi_file](../Code/WiFi/validate_wifi_file.m), regenerates it from its seed in the same run, and replies as the NR workflow does. The file is made as the library's are: one spatial stream, single user, 16 µs between packets, and each standard's payload rule.
+WiFi signals are requested the same way as NR, from the [Generate a Signal](https://noyades.github.io/PA-standard-sig/generate.html#request) page or directly. Open a [Request a WiFi signal](https://github.com/noyades/PA-standard-sig/issues/new?template=request-wifi.yml) issue with a standard (WiFi 4 to 7), bandwidth, MCS and size the library has measured ([Code/WiFi/papr_targets.csv](../Code/WiFi/papr_targets.csv)) and a PAPR target. The [request-wifi workflow](../.github/workflows/request-wifi.yml) runs [Code/WiFi/papr_wifi_request.m](../Code/WiFi/papr_wifi_request.m) with MATLAB's WLAN Toolbox, validates the file with [validate_wifi_file](../Code/WiFi/validate_wifi_file.m), regenerates it from its seed in the same run, and replies as the NR workflow does. The file is made as the library's are: one spatial stream, single user, 16 µs between packets, and each standard's payload rule.
 
 The identity follows the NR one:
 

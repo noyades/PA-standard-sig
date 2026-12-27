@@ -42,33 +42,18 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const R = require(path.join(__dirname, '..', 'docs', 'recipe.js'));
 const C = require('./request_common.js');
+const Q = require(path.join(__dirname, '..', 'docs', 'request-rules.js'));
 
 const ROOT = path.join(__dirname, '..');
-const TARGETS = path.join(ROOT, 'Code', '5G', 'papr_5g_targets.csv');
+const TARGETS = path.join(ROOT, ...Q.NR.targets.split('/'));
 const NR_ID_RE = /^pasig-nr-[0-9a-f]{12}$/;
 const FORMAT = 'f32le-iq-peak1';
-const MAX_ATTEMPTS = 3000;
-const MAX_SIGMA = 2.5;                 // a dB target within this many std of the mean
-const TOL = { def: 0.05, min: 0.02, max: 0.2 };
-const SIZES = [4, 8];
-const LINKS = {
-  'Downlink, CP-OFDM': { direction: 'dl', waveform: 'cp-ofdm' },
-  'Uplink, CP-OFDM': { direction: 'ul', waveform: 'cp-ofdm' },
-  'Uplink, DFT-s-OFDM': { direction: 'ul', waveform: 'dft-s-ofdm' },
-};
-/* Issue form labels (.github/ISSUE_TEMPLATE/request-nr.yml) -> fields. */
-const LABELS = {
-  'Link and waveform': 'link', 'Bandwidth (MHz)': 'bw', 'Subcarrier spacing (kHz)': 'scs',
-  'MCS (64QAM table)': 'mcs', 'File size (MB)': 'mb', 'PAPR target': 'target', 'Tolerance (dB)': 'tol',
-};
-
-/* The library's measured target for a configuration (data-field PAPR,
- * as papr_5g_target reads it), or null. */
-function libraryTarget(rows, c) {
-  const r = rows.find(x => x.direction === c.direction && x.waveform === c.waveform && x.mcs_table === '64QAM' &&
-    Number(x.mcs) === c.mcs && Number(x.bw) === c.bandwidthMHz && Number(x.scs) === c.scsKHz && x.mode === 'data');
-  return r ? { mean: Number(r.mean_db), std: Number(r.std_db), n: Number(r.trials) } : null;
-}
+/* What may be requested: the form's choices and labels, the limits and
+ * the library's targets (docs/request-rules.js, shared with the Generate
+ * page). */
+const { MAX_ATTEMPTS, MAX_SIGMA, TOL, SIZES } = Q;
+const { LINKS, LABELS } = Q.NR;
+const libraryTarget = Q.NR.libraryTarget;
 
 /* Returns { request, errors, target } from the form fields. */
 function buildRequest(f, searchSeed, rows) {

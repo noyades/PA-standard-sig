@@ -403,9 +403,25 @@ function decodeRecipeParam(s) {
 /* ------------------------------------------------------------------ */
 /* Regenerate                                                           */
 
+/* WiFi and NR recipes come from the request workflows and are regenerated
+ * with MATLAB (papr_wifi_regenerate.m, papr_5g_regenerate.m), not here. */
+const MATLAB_ID_RE = /^pasig-(wifi|nr)-[0-9a-f]{12}$/;
+function matlabRecipe(id, family) {
+  const dir = family === 'nr' ? 'nr' : 'wifi';
+  const regen = family === 'nr' ? 'Code/5G/papr_5g_regenerate.m' : 'Code/WiFi/papr_wifi_regenerate.m';
+  const url = `https://github.com/${REPO.owner}/${REPO.name}/blob/main/registry/${dir}/${encodeURIComponent(id)}.json`;
+  $('progress').hidden = false;
+  $('progress').innerHTML = `<div class="validation-block"><h3>A ${family === 'nr' ? '5G NR' : 'WiFi'} recipe</h3>` +
+    `<p>${escapeHtml(id)} was made by the library's MATLAB generator, which does not run in a browser. ` +
+    `Its <a href="${url}" target="_blank" rel="noreferrer">registry record</a> links the run that made the file; ` +
+    `regenerate it with <code>${regen}</code> at the record's commit and MATLAB release.</p></div>`;
+}
+
 async function regenerate(text) {
   text = text.trim();
   let record;
+  const m = MATLAB_ID_RE.exec(text);
+  if (m) { matlabRecipe(text, m[1]); return; }
   if (R.ID_RE.test(text)) {
     $('progress').hidden = false;
     $('progress').innerHTML = '<p class="analysis-busy">Looking up the registry&hellip;</p>';
@@ -426,6 +442,8 @@ async function regenerate(text) {
       return;
     }
   }
+  const fam = record && record.identity && record.identity.family;
+  if ((fam === 'wifi' || fam === 'nr') && MATLAB_ID_RE.test(String(record.id))) { matlabRecipe(record.id, fam); return; }
   startWorker({ type: 'verify', record: record }, 'Regenerating');
 }
 
