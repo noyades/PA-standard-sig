@@ -41,12 +41,12 @@
       'Standard': 'std', 'Bandwidth (MHz)': 'bw', 'MCS': 'mcs', 'File size (MB)': 'mb',
       'PAPR target': 'target', 'Tolerance (dB)': 'tol',
     },
-    /* The Standard dropdown's choices. */
+    /* The Standard field's choices, and the short forms it also accepts. */
     PHYS: {
-      'WiFi 4 (802.11n, HT)': { phy: 'ht', gen: 4 },
-      'WiFi 5 (802.11ac, VHT)': { phy: 'vht', gen: 5 },
-      'WiFi 6 (802.11ax, HE)': { phy: 'he', gen: 6 },
-      'WiFi 7 (802.11be, EHT)': { phy: 'eht', gen: 7 },
+      'WiFi 4 (802.11n, HT)': { phy: 'ht', gen: 4, aliases: ['WiFi 4', 'HT', '802.11n', '11n'] },
+      'WiFi 5 (802.11ac, VHT)': { phy: 'vht', gen: 5, aliases: ['WiFi 5', 'VHT', '802.11ac', '11ac'] },
+      'WiFi 6 (802.11ax, HE)': { phy: 'he', gen: 6, aliases: ['WiFi 6', 'HE', '802.11ax', '11ax'] },
+      'WiFi 7 (802.11be, EHT)': { phy: 'eht', gen: 7, aliases: ['WiFi 7', 'EHT', '802.11be', '11be'] },
     },
     /* The library's measured target for { phy, bandwidthMHz, mcs } (data-field
      * PAPR, as papr_target reads it), or null. */
@@ -65,11 +65,11 @@
       'Link and waveform': 'link', 'Bandwidth (MHz)': 'bw', 'Subcarrier spacing (kHz)': 'scs',
       'MCS (64QAM table)': 'mcs', 'File size (MB)': 'mb', 'PAPR target': 'target', 'Tolerance (dB)': 'tol',
     },
-    /* The Link and waveform dropdown's choices. */
+    /* The Link and waveform field's choices, and the short forms it also accepts. */
     LINKS: {
-      'Downlink, CP-OFDM': { direction: 'dl', waveform: 'cp-ofdm' },
-      'Uplink, CP-OFDM': { direction: 'ul', waveform: 'cp-ofdm' },
-      'Uplink, DFT-s-OFDM': { direction: 'ul', waveform: 'dft-s-ofdm' },
+      'Downlink, CP-OFDM': { direction: 'dl', waveform: 'cp-ofdm', aliases: ['DL CP-OFDM', 'DL', 'Downlink'] },
+      'Uplink, CP-OFDM': { direction: 'ul', waveform: 'cp-ofdm', aliases: ['UL CP-OFDM'] },
+      'Uplink, DFT-s-OFDM': { direction: 'ul', waveform: 'dft-s-ofdm', aliases: ['UL DFT-s-OFDM', 'DFT-s-OFDM'] },
     },
     /* The library's measured target for { direction, waveform, bandwidthMHz,
      * scsKHz, mcs } (data-field PAPR, as papr_5g_target reads it), or null. */
@@ -79,6 +79,18 @@
       return r ? { mean: Number(r.mean_db), std: Number(r.std_db), n: Number(r.trials) } : null;
     },
   };
+
+  /* The choice a text field names: one of the keys of choices, matched
+   * with case, spaces and punctuation ignored, or by one of its aliases;
+   * null if none. Only a key of choices is ever returned. */
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9.]+/g, '');
+  function choice(choices, text) {
+    const t = norm(text);
+    if (!t) return null;
+    for (const [k, v] of Object.entries(choices))
+      if (norm(k) === t || (v.aliases || []).some(a => norm(a) === t)) return k;
+    return null;
+  }
 
   /* A CSV with a header row and no quoted fields, as the target tables. */
   function csvRows(text) {
@@ -105,9 +117,9 @@
   }
 
   /* A link to the issue form with its fields filled in. GitHub fills an
-   * issue form's fields from query parameters named by field id (a
-   * dropdown's value must be one of its choices). The Public record box is
-   * left for the requester to tick. */
+   * issue form's text fields from query parameters named by field id, but
+   * not its dropdowns, so every field the link fills is a text input. The
+   * Public record box is left for the requester to tick. */
   function issueUrl(form, values, title) {
     const q = new URLSearchParams();
     q.set('template', form.template);
@@ -116,5 +128,5 @@
     return `https://github.com/${REPO}/issues/new?${q.toString()}`;
   }
 
-  return { REPO, MAX_ATTEMPTS, MAX_SIGMA, TOL, SIZES, WIFI, NR, csvRows, targetCheck, issueUrl };
+  return { REPO, MAX_ATTEMPTS, MAX_SIGMA, TOL, SIZES, WIFI, NR, choice, csvRows, targetCheck, issueUrl };
 });

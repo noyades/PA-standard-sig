@@ -6,6 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        The [Generate a Signal](https://noyades.github.io/PA-standard-sig/generate.html#request) page lists the measured
+        configurations and fills this form in for you.
+
         A workflow runs the library's MATLAB WiFi generator for this configuration, searches seeds for a loop at the
         PAPR you ask for, validates the file as the library's own files are validated, and replies here with its ID and
         a download. The configuration must be one the library has measured
@@ -15,22 +18,20 @@ body:
         One spatial stream, single user, 16 us between packets, as in the library.
         Requests from people outside the project run once a maintainer adds the `approved` label.
         See [registry/README.md](https://github.com/noyades/PA-standard-sig/blob/main/registry/README.md).
-  - type: dropdown
+  - type: input
     id: std
     attributes:
       label: Standard
-      options:
-        - WiFi 4 (802.11n, HT)
-        - WiFi 5 (802.11ac, VHT)
-        - WiFi 6 (802.11ax, HE)
-        - WiFi 7 (802.11be, EHT)
+      description: WiFi 4 (802.11n, HT), WiFi 5 (802.11ac, VHT), WiFi 6 (802.11ax, HE) or WiFi 7 (802.11be, EHT).
+      placeholder: WiFi 6 (802.11ax, HE)
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: bw
     attributes:
       label: Bandwidth (MHz)
-      options: ['20', '40', '80', '160', '320']
+      description: 20, 40, 80, 160 or 320, as measured for the standard (see above).
+      placeholder: '20'
     validations:
       required: true
   - type: input
@@ -41,11 +42,12 @@ body:
       placeholder: '7'
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: mb
     attributes:
       label: File size (MB)
-      options: ['4', '8']
+      description: 4 or 8.
+      placeholder: '4'
     validations:
       required: true
   - type: input
