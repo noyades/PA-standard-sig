@@ -640,7 +640,7 @@ if runGen == 1
             'EqualizationMethod', 'MMSE');
 
         rmsEvm = 20*log10((sqrt(mean(evmMeas(rxDataSym).^2)))/100);
-        disp([' RMS EVM: ' num2str(rmsEvm, '%.2f') ' %']);
+        disp([' RMS EVM: ' num2str(rmsEvm, '%.2f') ' dB']);
 
         % Plot equalized constellation and RMS EVM per subcarrier
         %%ehtTxEVMConstellationPlots(eqSym,evmPerSC,cfgEHT,pktNum);
