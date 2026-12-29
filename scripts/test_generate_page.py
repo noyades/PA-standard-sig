@@ -1,10 +1,11 @@
 """End-to-end test of the Generate a Signal page (docs/generate.html).
 
-    python scripts/test_generate_page.py [--node PATH] [--browser msedge|chrome|chromium] [--shots DIR]
+    python scripts/test_generate_page.py [--node PATH] [--browser msedge|chrome|chromium|firefox|webkit] [--shots DIR]
 
 Serves docs/ locally and drives the page in a headless browser with
-Playwright (pip install playwright; with --browser chromium also run
-`playwright install chromium`). Requests the page makes to raw GitHub
+Playwright (pip install playwright; with --browser chromium, firefox or webkit
+also run `playwright install <that browser>`; webkit is Safari's engine, not
+Safari). Requests the page makes to raw GitHub
 (the target and tail tables, the registry) are answered from this working
 tree, so the test checks the code as it is here, not what is on main. The
 registry holds one record, built at start-up with scripts/pasig_recipe.js
@@ -29,7 +30,7 @@ from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("--node", default=os.environ.get("NODE", "node"), help="Node.js executable (default $NODE or node)")
-ap.add_argument("--browser", default="msedge", help="Playwright channel: msedge, chrome or chromium (default msedge)")
+ap.add_argument("--browser", default="msedge", help="msedge, chrome, chromium, firefox or webkit (default msedge)")
 ap.add_argument("--shots", help="folder for screenshots of the result views")
 args = ap.parse_args()
 
@@ -65,6 +66,15 @@ def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name + (f"  ({extra})" if extra else ""))
     if not cond: fails.append(name)
 
+CLIP_HOOK = """window.__clip = null; window.__prompted = [];
+window.prompt = (m, t) => { window.__prompted.push(t); return null; };
+if (navigator.clipboard) { const w = navigator.clipboard.writeText.bind(navigator.clipboard);
+  navigator.clipboard.writeText = (t) => { window.__clip = t; return w(t); }; }"""
+def copied(pg):
+    """The text the last copy button put on the clipboard."""
+    pg.wait_for_function("window.__clip !== null || window.__prompted.length > 0")
+    return pg.evaluate("navigator.clipboard.readText()") if CHROMIUM else pg.evaluate("window.__clip")
+
 def route_raw(route):
     rel = route.request.url[len(RAW):]
     if rel.startswith("registry/sc/"):
@@ -78,15 +88,25 @@ def route_raw(route):
 
 try:
     with sync_playwright() as p:
-        b = p.chromium.launch(channel=None if args.browser == "chromium" else args.browser, headless=True)
+        if args.browser in ("firefox", "webkit"):
+            b = getattr(p, args.browser).launch(headless=True)
+        else:
+            b = p.chromium.launch(channel=None if args.browser == "chromium" else args.browser, headless=True)
         ctx = b.new_context(accept_downloads=True, viewport={"width": 1300, "height": 1600})
-        ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
+        # Chromium can grant clipboard access and read it back; Firefox and WebKit
+        # cannot in Playwright, so there the text the page hands to writeText is
+        # recorded (the real call still runs). The page falls back to
+        # window.prompt when writeText fails; every browser must not need it.
+        CHROMIUM = args.browser not in ("firefox", "webkit")
+        if CHROMIUM:
+            ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
         ctx.route(RAW + "**", route_raw)
         errors = []
         pg = ctx.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         pg.add_init_script("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; };")
+        pg.add_init_script(CLIP_HOOK)
         pg.goto(BASE)
 
         # Reference block
@@ -119,7 +139,7 @@ try:
         check("register URL uses the issue form", "template=register-recipe.yml" in url and "record=" in url and "pasig-sc-a73e18dbb31b" in url,
               f"{len(url)} chars")
         pg.click("#copyLink")
-        link = pg.evaluate("navigator.clipboard.readText()")
+        link = copied(pg)
         check("recipe link copied", "?recipe=" in link, f"{len(link)} chars")
         if SHOTS: pg.screenshot(path=str(SHOTS / "gen_result.png"), full_page=True)
 
@@ -198,7 +218,7 @@ try:
                             "--registry", str(TMP / "reg_pct")], capture_output=True, text=True)
         check("browser percentile record passes the CLI verifier", r.returncode == 0, (r.stdout.strip().splitlines() or [""])[0][:100])
         pg.click("#copyLink")
-        plink = pg.evaluate("navigator.clipboard.readText()")
+        plink = copied(pg)
         p5 = ctx.new_page(); p5.on("pageerror", lambda e: errors.append(str(e)))
         p5.goto(plink)
         p5.wait_for_selector("#result:not([hidden])", timeout=30000)
@@ -298,6 +318,8 @@ console.log(bad.length ? bad.slice(0, 3).join('\n') : 'ok');
         pg.fill("#regenInput", "pasig-wifi-f2004ee365d8"); pg.click("#regenBtn")
         check("request: a WiFi ID points to MATLAB regeneration", "papr_wifi_regenerate.m" in pg.inner_text("#progress"), pg.inner_text("#progress")[:120])
 
+        prompted = pg.evaluate("window.__prompted")
+        check("copy buttons wrote to the clipboard (no prompt fallback)", not prompted, f"{len(prompted)} fell back")
         check("no page errors", not errors, "; ".join(errors)[:300])
         b.close()
 finally:
