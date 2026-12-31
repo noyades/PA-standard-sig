@@ -12,10 +12,15 @@ identifiers:
 abstract: >-
   Standard RF test waveforms for power amplifier benchmarking: 5G NR
   (downlink, CP-OFDM and DFT-s-OFDM uplink), IEEE 802.11n/ac/ax/be, and
-  single-carrier QAM, with per-signal PAPR statistics and the MATLAB and
-  Python code that generates and characterizes them. Also includes
-  speculative, non-standard OTFS and AFDM waveforms on 5G NR numerology,
-  labeled as non-standard, for comparison with the 5G uplink waveforms.
+  single-carrier QAM, with per-signal PAPR statistics and the MATLAB,
+  Python and JavaScript code that generates and characterizes them. Also
+  includes speculative, non-standard OTFS and AFDM waveforms on 5G NR
+  numerology, labeled as non-standard, for comparison with the 5G uplink
+  waveforms, and waveforms contributed by their authors. Further signals
+  are generated on demand: single-carrier QAM loops in the browser, at a
+  chosen PAPR or a measured rarity, and WiFi and 5G NR signals on request
+  through a GitHub issue. Each is kept as a recipe with a permanent ID in
+  the registry folder, archived with every version.
 authors:
   - given-names: Jeffrey S.
     family-names: Walling
