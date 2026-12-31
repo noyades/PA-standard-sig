@@ -33,6 +33,8 @@ The site also has short guides:
 
 The Generate page makes a single-carrier QAM loop in your browser, at a PAPR you choose or at a stated rarity: the PAPR exceeded by only 1 random loop in 100, 1,000 or 10,000 of that configuration, measured in [sc_papr_tails.csv](Code/SC/sc_papr_tails.csv). Such loops stress a PA with the rare peaks that the library's typical-PAPR files do not. The library stores only the signal's recipe, which regenerates the same bytes, under a permanent ID you can cite; see [registry/README.md](registry/README.md).
 
+**WiFi and 5G NR on request.** WiFi and 5G NR signals are made by MATLAB's WLAN and 5G Toolboxes, which cannot run in a browser, so they are requested instead. The page's [request section](https://noyades.github.io/PA-standard-sig/generate.html#request) lists every configuration the library has measured: 947 of them (173 WiFi, 774 5G NR), each at 4 or 8 MB. Pick one and a PAPR target, either the library's mean for that configuration or a value in dB within the range the page shows, and the page opens a prefilled GitHub issue. A GitHub Actions workflow then searches seeds with the library's own generator and checks the file with the validator used for the published files. It regenerates the file from its seed in the same run, then replies on the issue with the file and its recipe ID. Requests from people outside the project run once a maintainer approves them. A WiFi or NR file can differ between machines in the last bit of a float32 sample, so its ID pins the configuration, seed, generator commit and MATLAB release, and the file's SHA-256 is recorded as a checksum only. Rarity targets are offered for single-carrier loops only so far.
+
 **Measuring a rare-peak signal.** Measure around the peak, not over the whole file. A rare-peak loop differs from a typical one only near its largest peak. EVM or ACLR averaged over the whole loop dilutes the error there among all the other symbols. For example, suppose the 10 symbols around the peak of a 1,000-symbol loop reach −25 dB EVM while the rest stay at −40 dB. The whole-loop EVM is still −38.8 dB, as if the peak were harmless. Instead:
 
 - **Find the peak.** Every generated loop is scaled so its largest sample has magnitude 1, so the peak is the sample with the largest |x|. Align the captured output with the file before measuring.
@@ -40,7 +42,7 @@ The Generate page makes a single-carrier QAM loop in your browser, at a PAPR you
 - **Measure the recovery.** Report the error of the symbols just after the peak, compared with symbols far from it. A PA with memory effects (bias-network droop, charge trapping) can stay degraded after the peak has passed, and DPD trained on typical signals may not correct it.
 - **State the conditions.** Deployed transmitters commonly apply crest-factor reduction (CFR), clipping peaks to about 7–8 dB PAPR, so these loops will not reach a PA there. They are validation signals for a PA, or a PA with DPD, measured without CFR. Say so when reporting results.
 
-**Browser support.** The page has been tested in Microsoft Edge (Chromium), and its generator in Node.js; both use the V8 JavaScript engine. It has not yet been tested in Firefox or Safari. The generator is built to produce identical bytes in every engine: it uses only exactly rounded arithmetic on the signal path, not the engine's own `sin`, `cos` or `log`. Until that is confirmed in Firefox and Safari, use a Chromium-based browser (Chrome or Edge) for signals you intend to register or cite. A difference would not go unnoticed: regenerating a recipe checks the file against its recorded SHA-256, and registration regenerates the file independently in Node.js.
+**Browser support.** The page is tested in Microsoft Edge (Chromium, V8), Firefox (SpiderMonkey) and WebKit (JavaScriptCore) by [scripts/test_generate_page.py](scripts/test_generate_page.py), and its generator in Node.js. In all three browsers the library's seed regenerates a published SC file byte for byte, and a 1M-symbol search gives the same recipe ID. The generator is built to produce identical bytes in every engine: it uses only exactly rounded arithmetic on the signal path, not the engine's own `sin`, `cos` or `log`. Safari itself has not been tested: WebKit was tested on Windows, which is Safari's engine but not the browser. A difference would not go unnoticed: regenerating a recipe checks the file against its recorded SHA-256, and registration regenerates the file independently in Node.js.
 
 Site source: [docs/](docs)
 
@@ -412,6 +414,8 @@ All 81 files passed ([validate_afdm.csv](Signals/Speculative/AFDM/validate_afdm.
 
 To repeat it: `matlab -batch "addpath('Code/AFDM'); validate_afdm"`.
 
+**Generated and requested signals.** The browser's SC generator ([docs/sc-gen.js](docs/sc-gen.js)) is checked against the published SC files by [scripts/test_sc_gen.js](scripts/test_sc_gen.js). Of the 250 files, 212 regenerate byte-identical; the other 38 differ in at most 1 sample in 800,000, by one float32 step at full scale ([sc_js_port.csv](Validation/sc_js_port.csv)). Registration regenerates each SC recipe independently in Node.js and checks its SHA-256, PAPR, out-of-band power and EVM. Each requested WiFi or 5G NR file must pass the validator of its family, as the published files do, and is regenerated from its seed in the same run before its recipe is registered.
+
 ## Requirements
 
 Nothing is required to *use* the waveforms: the files under [Signals](Signals) are plain interleaved binary I/Q and can be loaded by a signal generator or any language.
@@ -438,11 +442,15 @@ Run `ver` in MATLAB to list the toolboxes installed on your machine.
 - [Code](Code): Scripts and tooling used to generate/analyze signals.
 - [Signals](Signals): Signal files organized by modulation and use case.
 - [Figures](Figures): Plots and summary visualizations, including roll-off and WiFi/cellular breakdowns.
+- [Validation](Validation): Validation reports for the published files.
+- [registry](registry): Recipes of generated and requested signals, under their permanent IDs.
+- [docs](docs): The signal browser, the Generate page and the contribution page.
+- [scripts](scripts): Catalog, ingest, recipe and test scripts.
 - [LICENSE](LICENSE): Repository license.
 
 ## Current Coverage
 
-The repository currently includes 2,549 waveforms (about 14 GB):
+The repository currently includes 2,550 waveforms (about 14 GB). Further signals can be generated or requested as recipes; see [Generate a signal](#generate-a-signal).
 
 | Family | Waveforms | Coverage |
 | --- | --- | --- |
@@ -456,6 +464,7 @@ The repository currently includes 2,549 waveforms (about 14 GB):
 | Single-carrier QAM | 250 | 16- to 4096-QAM, roll-off 0.05–0.45, 100 to 1M symbols |
 | OTFS (non-standard) | 324 | N = 4–32, QPSK/16QAM/64QAM, pilot 0/1/10 %, the nine 5G NR channels; see [Speculative waveforms](#speculative-waveforms-non-standard-otfs) |
 | AFDM (non-standard) | 81 | QPSK/16QAM/64QAM, pilot 0/1/10 %, the nine 5G NR channels; see [Speculative waveforms](#speculative-waveforms-non-standard-afdm) |
+| Contributed | 1 | An 802.11a-like 64-QAM OFDM signal, 16.6 MHz at 320 MSa/s: the test input of a 2009 JSSC class-G PA paper, linked to its row in the Hua Wang PA survey; see [Contributing a signal](#contributing-a-signal) |
 
 Each WiFi 5 file is a real VHT packet, including at MCS 0–7 and 20/40 MHz. Its data field has the same PAPR statistics as the matching WiFi 4 file, but its preamble differs (VHT-SIG-A rather than HT-SIG), so an 802.11ac analyzer needs the WiFi 5 file.
 
