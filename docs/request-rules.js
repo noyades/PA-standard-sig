@@ -10,8 +10,12 @@
  *   TOL, SIZES, MAX_SIGMA, MAX_ATTEMPTS
  *              limits on the tolerance, file size, a dB target's distance
  *              from the mean, and the search's attempts
- *   targetCheck(text, lib, tol)
- *              the PAPR target field: "mean", or a dB value within
+ *   WIFI.tails, WIFI.poolRange
+ *              the measured pools' table (Code/WiFi/pa_wifi_tails.m) and
+ *              the dB range a configuration and file size may request
+ *   targetCheck(text, lib, tol, maxSigma, range)
+ *              the PAPR target field: "mean", or a dB value inside range
+ *              when the configuration has a measured pool, else within
  *              MAX_SIGMA standard deviations of lib.mean
  *   issueUrl(form, values)
  *              a link to the prefilled issue form (field id -> value)
@@ -54,6 +58,22 @@
       const r = rows.find(x => x.standard === c.phy && Number(x.mcs) === c.mcs && Number(x.bw) === c.bandwidthMHz &&
         x.mode === 'data');
       return r ? { mean: Number(r.mean_db), std: Number(r.std_db), n: Number(r.trials) } : null;
+    },
+    /* Pools of candidates measured the way the request search measures
+     * them, per configuration and file size (TODO item 12). */
+    tails: 'Code/WiFi/wifi_papr_tails.csv',
+    /* The dB range a request for { phy, bandwidthMHz, mcs } at mb MB may
+     * ask for: from the level 1 pool draw in 50 falls below to the level
+     * 1 in 50 rises above, rounded inward to 0.01 dB so that the range
+     * shown is the range accepted. Null when there is no pool for it. The
+     * table's mean +/- k std does not serve: the distributions are
+     * right-skewed, and for wide channels the table's mean is not the
+     * request path's. */
+    poolRange(tailRows, c, mb) {
+      const r = (tailRows || []).find(x => x.standard === c.phy && Number(x.bw) === c.bandwidthMHz &&
+        Number(x.mcs) === c.mcs && Number(x.mb) === mb);
+      return r ? { lo: Math.ceil(Number(r.p2_db) * 100 - 1e-6) / 100, hi: Math.floor(Number(r.p98_db) * 100 + 1e-6) / 100,
+        n: Number(r.draws), mean: Number(r.mean_db) } : null;
     },
   };
 
@@ -98,15 +118,23 @@
     return lines.slice(1).map(l => { const v = l.split(','), o = {}; h.forEach((k, i) => { o[k] = v[i]; }); return o; });
   }
 
-  /* The PAPR target field against the library's measured mean and spread:
-   * "mean" (or empty), or a dB value within MAX_SIGMA standard deviations.
+  /* The PAPR target field: "mean" (or empty), or a dB value inside range
+   * ({ lo, hi, n }, a measured pool's, see WIFI.poolRange) when given,
+   * else within MAX_SIGMA standard deviations of the library's mean.
    * Returns { target, error }; error is null when the field is good. */
-  function targetCheck(s, lib, tol, maxSigma) {
-    const k = maxSigma === undefined ? MAX_SIGMA : maxSigma;
+  function targetCheck(s, lib, tol, maxSigma, range) {
+    const k = maxSigma === undefined || maxSigma === null ? MAX_SIGMA : maxSigma;
     const t = (s || 'mean').trim().toLowerCase().replace(/\s*db$/, '');
     if (t === 'mean' || t === 'avg' || t === '') return { target: { kind: 'mean', tolDb: tol }, error: null };
     if (/^\d{1,2}(\.\d{1,4})?$/.test(t)) {
       const v = Number(t);
+      if (range) {
+        const error = v < range.lo || v > range.hi ?
+          `PAPR target ${v} dB is outside ${range.lo.toFixed(2)} to ${range.hi.toFixed(2)} dB, the levels 1 candidate ` +
+          `in 50 falls below and above for this configuration and file size (measured on ${range.n} candidates); ` +
+          'the search cannot reliably reach a rarer level.' : null;
+        return { target: { kind: 'db', value: v, tolDb: tol }, error: error };
+      }
       const error = Math.abs(v - lib.mean) > k * lib.std ?
         `PAPR target ${v} dB is more than ${k} standard deviations from this configuration's mean ` +
         `(${lib.mean.toFixed(3)} ± ${lib.std.toFixed(3)} dB); request ${(lib.mean - k * lib.std).toFixed(2)} to ` +

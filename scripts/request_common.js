@@ -56,9 +56,9 @@ function tolField(s, TOL, e) {
 }
 
 /* The PAPR target field (docs/request-rules.js targetCheck); a bad field
- * adds its reason to e. */
-function targetField(s, lib, tol, maxSigma, e) {
-  const r = Q.targetCheck(s, lib, tol, maxSigma);
+ * adds its reason to e. range, when given, is a measured pool's. */
+function targetField(s, lib, tol, maxSigma, e, range) {
+  const r = Q.targetCheck(s, lib, tol, maxSigma, range);
   if (r.error) e.push(r.error);
   return r.target;
 }

@@ -41,7 +41,7 @@
     });
   }
 
-  const state = { rows: { wifi: null, nr: null }, failed: false };
+  const state = { rows: { wifi: null, nr: null }, tails: { wifi: [] }, failed: false };
   const kind = () => KINDS.find(k => k.key === $('reqKind').value);
   const isNr = (k) => k.form === Q.NR;
   const rowsOf = (k) => state.rows[isNr(k) ? 'nr' : 'wifi'];
@@ -61,6 +61,12 @@
     } catch (e) {
       state.failed = true;
     }
+    /* The WiFi pools are optional: without them the parser, and so the
+     * page, fall back to the library's mean and spread. */
+    try {
+      const r = await fetch(RAW + Q.WIFI.tails);
+      if (r.ok) state.tails.wifi = Q.csvRows(await r.text());
+    } catch (e) { /* no pools */ }
     fillBandwidths();
   }
 
@@ -121,8 +127,9 @@
     }
 
     const c = config(), lib = k.form.libraryTarget(rowsOf(k), c);
-    const tol = tolerance(), tgt = Q.targetCheck($('reqTarget').value, lib, tol.tol);
-    const lo = lib.mean - Q.MAX_SIGMA * lib.std, hi = lib.mean + Q.MAX_SIGMA * lib.std;
+    const range = isNr(k) ? null : Q.WIFI.poolRange(state.tails.wifi, c, Number($('reqMb').value));
+    const tol = tolerance(), tgt = Q.targetCheck($('reqTarget').value, lib, tol.tol, null, range);
+    const lo = range ? range.lo : lib.mean - Q.MAX_SIGMA * lib.std, hi = range ? range.hi : lib.mean + Q.MAX_SIGMA * lib.std;
     ref.innerHTML =
       `<h3>The library's ${escapeHtml(k.short)}, MCS ${c.mcs}, ${c.bandwidthMHz} MHz` +
       (isNr(k) ? `, ${c.scsKHz} kHz` : '') + '</h3>' +
@@ -133,7 +140,10 @@
       `<div><dt>Requestable</dt><dd>${lo.toFixed(2)} to ${hi.toFixed(2)} dB</dd></div>` +
       '</dl>' +
       '<p class="analysis-note">Data-field PAPR, 4× oversampled, as the library\'s files are measured. ' +
-      `A dB target must be within ${Q.MAX_SIGMA} σ of the mean; rarer levels need a measured pool (TODO item 12).</p>`;
+      (range ?
+        `A dB target must lie between the levels 1 candidate in 50 falls below and above at this file size, measured on ` +
+        `${range.n} candidates (mean ${range.mean.toFixed(3)} dB); the search cannot reliably reach a rarer level.</p>` :
+        `A dB target must be within ${Q.MAX_SIGMA} σ of the mean; rarer levels need a measured pool (TODO item 12).</p>`);
 
     const errs = [tol.error, tgt.error].filter(Boolean);
     note.textContent = errs.map(x => (/[.!?]$/.test(x) ? x : x + '.')).join(' ');
