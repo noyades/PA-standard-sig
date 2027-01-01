@@ -297,11 +297,12 @@ const P = { 'request-wifi.yml': require(path.join(repo, 'scripts/wifi_request.js
 const Q = require(path.join(repo, 'docs/request-rules.js'));
 const rows = { 'request-wifi.yml': Q.csvRows(fs.readFileSync(path.join(repo, Q.WIFI.targets), 'utf8')),
   'request-nr.yml': Q.csvRows(fs.readFileSync(path.join(repo, Q.NR.targets), 'utf8')) };
+const tailsFile = path.join(repo, Q.WIFI.tails), tails = fs.existsSync(tailsFile) ? Q.csvRows(fs.readFileSync(tailsFile, 'utf8')) : [];
 let bad = [];
 for (const u of JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))) {
   const q = new URL(u).searchParams, t = q.get('template'), form = t === 'request-nr.yml' ? Q.NR : Q.WIFI;
   const body = Object.entries(form.LABELS).map(([l, id]) => `### ${l}\n\n${q.get(id) || '_No response_'}`).join('\n\n');
-  const r = P[t].buildRequest(P[t].formFields(body), 1, rows[t]);
+  const r = P[t].buildRequest(P[t].formFields(body), 1, rows[t], tails);
   if (r.errors.length) bad.push(u + ': ' + r.errors.join('; '));
 }
 console.log(bad.length ? bad.slice(0, 3).join('\n') : 'ok');
@@ -310,7 +311,34 @@ console.log(bad.length ? bad.slice(0, 3).join('\n') : 'ok');
         check("request: the workflows' parsers accept every link", r.stdout.strip() == "ok", (r.stdout + r.stderr)[:300])
         pg.select_option("#reqKind", "wifi-ht"); pg.select_option("#reqBw", "20"); pg.select_option("#reqMcs", "4")
         pg.fill("#reqTarget", "20")
-        check("request: a target beyond 2.5 sigma blocks the link", pg.is_disabled("#reqOpen") and "standard deviations" in pg.inner_text("#reqNote"))
+        check("request: a target beyond the allowed range blocks the link", pg.is_disabled("#reqOpen") and
+              any(m in pg.inner_text("#reqNote") for m in ("standard deviations", "1 candidate in 50")))
+        # With a measured WiFi pool (Code/WiFi/wifi_papr_tails.csv) the range is
+        # the pool's p2..p98 at the chosen size, rounded inward, edges included
+        tails = REPO / "Code/WiFi/wifi_papr_tails.csv"
+        pool, pool8 = None, None
+        if tails.exists():
+            lines = tails.read_text().splitlines()
+            for ln in lines[1:]:
+                v = ln.split(",")
+                if v[:4] == ["ht", "20", "4", "4"]:
+                    pool = dict(zip(lines[0].split(","), v))
+                pool8 = pool8 or v[:4] == ["ht", "20", "4", "8"]
+        if pool:
+            import math
+            lo, hi = math.ceil(float(pool["p2_db"]) * 100 - 1e-6) / 100, math.floor(float(pool["p98_db"]) * 100 + 1e-6) / 100
+            pg.select_option("#reqMb", "4")
+            check("request: the pool's range is shown", f"{lo:.2f} to {hi:.2f} dB" in pg.inner_text("#reqRef") and
+                  "1 candidate in 50" in pg.inner_text("#reqRef"), pg.inner_text("#reqRef")[:200])
+            pg.fill("#reqTarget", f"{hi:.2f}")
+            ok_hi = pg.is_enabled("#reqOpen")
+            pg.fill("#reqTarget", f"{hi + 0.01:.2f}")
+            check("request: the pool's upper edge is accepted, 0.01 dB above it is not", ok_hi and pg.is_disabled("#reqOpen"))
+            if not pool8:
+                pg.select_option("#reqMb", "8")
+                check("request: a size with no pool falls back to the mean and spread", "σ of the mean" in pg.inner_text("#reqRef"))
+                pg.select_option("#reqMb", "4")
+            pg.fill("#reqTarget", "20")
         pg.fill("#reqTarget", "mean"); pg.fill("#reqTol", "0.5")
         check("request: a tolerance out of range blocks the link", pg.is_disabled("#reqOpen") and "Tolerance" in pg.inner_text("#reqNote"))
         pg.fill("#reqTol", "0.05")

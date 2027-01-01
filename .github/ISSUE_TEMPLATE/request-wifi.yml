@@ -56,7 +56,8 @@ body:
       label: PAPR target
       description: >
         "mean" for the library's measured mean PAPR of this configuration (data field, 4x oversampled, as the
-        library's files), or a value in dB within 2.5 standard deviations of that mean.
+        library's files), or a value in dB between the levels 1 candidate in 50 falls below and above for this
+        configuration and file size (the Generate page shows the range; Code/WiFi/wifi_papr_tails.csv).
       placeholder: mean
     validations:
       required: true

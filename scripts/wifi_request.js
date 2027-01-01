@@ -7,8 +7,9 @@
  *   node scripts/wifi_request.js parse --issue-body-env ISSUE_BODY
  *        --search-seed N --out request.json [--comment comment.md]
  *     Parses the issue form, checks the configuration against
- *     Code/WiFi/papr_targets.csv and the target against the library's
- *     measured mean and spread, and writes the request that
+ *     Code/WiFi/papr_targets.csv and a dB target against the range the
+ *     configuration's measured pool allows (Code/WiFi/wifi_papr_tails.csv;
+ *     without one, the library's mean and spread), and writes the request that
  *     Code/WiFi/papr_wifi_request.m reads. Writes ok=true|false to
  *     $GITHUB_OUTPUT; on a bad request writes the reasons to --comment.
  *
@@ -46,6 +47,7 @@ const Q = require(path.join(__dirname, '..', 'docs', 'request-rules.js'));
 
 const ROOT = path.join(__dirname, '..');
 const TARGETS = path.join(ROOT, ...Q.WIFI.targets.split('/'));
+const TAILS = path.join(ROOT, ...Q.WIFI.tails.split('/'));
 const WIFI_ID_RE = /^pasig-wifi-[0-9a-f]{12}$/;
 const FORMAT = 'f32le-iq-peak1';
 /* What may be requested: the form's choices and labels, the limits and
@@ -55,8 +57,11 @@ const { MAX_ATTEMPTS, MAX_SIGMA, TOL, SIZES } = Q;
 const { PHYS, LABELS } = Q.WIFI;
 const libraryTarget = Q.WIFI.libraryTarget;
 
-/* Returns { request, errors, library } from the form fields. */
-function buildRequest(f, searchSeed, rows) {
+/* Returns { request, errors, library, range } from the form fields.
+ * tailRows, the measured pools (Q.WIFI.tails), set the dB range a target
+ * may take; without a pool for the configuration and size it is the
+ * library's mean +/- MAX_SIGMA std. */
+function buildRequest(f, searchSeed, rows, tailRows) {
   const e = [];
   const stdName = Q.choice(PHYS, f.std), std = stdName && PHYS[stdName];
   if (!std) e.push(`Standard must be one of: ${Object.keys(PHYS).join('; ')}`);
@@ -70,12 +75,14 @@ function buildRequest(f, searchSeed, rows) {
   if (!lib) return { errors: [`The library has no measured target for ${stdName}, MCS ${mcs}, ${bw} MHz ` +
     '(Code/WiFi/papr_targets.csv), so this configuration cannot be requested.'] };
 
-  const target = C.targetField(f.target, lib, tol, MAX_SIGMA, e);
+  const range = Q.WIFI.poolRange(tailRows, c, mb);
+  const target = C.targetField(f.target, lib, tol, MAX_SIGMA, e, range);
   if (e.length) return { errors: e };
 
   return {
     errors: [],
     library: lib,
+    range: range,
     request: Object.assign(c, { mb: mb, target: target, searchSeed: searchSeed, maxAttempts: MAX_ATTEMPTS }),
   };
 }
@@ -84,7 +91,8 @@ const formFields = body => C.formFields(body, LABELS);
 
 function parse(o) {
   C.parseCommand(o, (body, seed) =>
-    buildRequest(formFields(body), seed, C.csvRows(fs.readFileSync(TARGETS, 'utf8'))));
+    buildRequest(formFields(body), seed, C.csvRows(fs.readFileSync(TARGETS, 'utf8')),
+      fs.existsSync(TAILS) ? C.csvRows(fs.readFileSync(TAILS, 'utf8')) : []));
 }
 
 async function record(o) {

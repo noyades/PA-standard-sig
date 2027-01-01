@@ -19,6 +19,8 @@ function [loop, paprDb, stats] = papr_shape_loop(ideal, fs, passHz, stopHz, free
 %   is returned filtered and unshaped with PAPRDB = Inf, so the search
 %   rejects it. A shaped candidate is measured again, so the PAPR the
 %   search compares is always that of the loop it would export.
+%   STATS.p0 is the plainly filtered PAPR of this candidate, before any
+%   shaping (what the tail pools measure, see PA_WIFI_TAILS).
 %
 %   [...] = PAPR_SHAPE_LOOP(..., STATS, LAMBDA) is how the generators call
 %   it: IDEAL is then the crossfaded ideal (PAPR_WLAN_CROSSFADE,
@@ -33,6 +35,7 @@ end
 
 loop = papr_loop_filter(ideal, fs, passHz, stopHz);
 p0 = paprFn(loop(1:nBurst, :));
+stats.p0 = p0;
 if numel(stats.shift) < 2
     hit = abs(p0 - target) <= tol + 0.3;
 else
